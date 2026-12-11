@@ -9,24 +9,29 @@ All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browse
 - Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
 - Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
 
-**Status (2026-12-11):** the repo still holds the Vite prototype. PRI-33 replaces it with the Next.js setup this file describes. Until then, the commands, folders, and CI checks below are the target, not what's here.
+**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. The feature folders are empty until their tickets. Playwright and MSW arrive with the tickets that first need them (PRI-51, PRI-35).
 
 ## Stack
 
 TypeScript (strict) · React · Next.js (App Router) · Tailwind CSS 4 · shadcn/ui (`base-maia` style, Base UI) · hugeicons · Figtree · TanStack Query · React Hook Form + Zod · openapi-typescript + openapi-fetch · Firebase Authentication JS SDK · Vitest + Testing Library · MSW · Playwright · npm. Hosted on Vercel.
 
-Add a library only when none of these covers the need, and say why in the PR.
+Add a library only when none of these covers the need, and say why in the PR. Install a library when a ticket first uses it: knip fails on unused dependencies.
+
+Versions: Node 24 (`.nvmrc`) with npm 11 (npm 10.9 crashes resolving Vitest's peers). TypeScript stays on 5.9 because openapi-typescript's peer range stops at 5.x. ESLint resolves to 9 through `eslint-config-next`'s plugins. Vitest runs without `@vitejs/plugin-react` (its built-in transform handles TSX) and resolves `@/` with a plain alias in `vitest.config.mts`.
 
 ## Commands
 
 - Dev server: `npm run dev` (first time: `cp .env.example .env.local`)
-- Everything CI runs: `npm run check` (tsc, ESLint, Prettier check, Vitest, knip)
-- Unit tests: `npm test` · E2E: `npm run e2e`
+- Everything CI runs: `npm run check` (tsc, ESLint, Prettier check, Vitest, knip). One at a time: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run knip`
+- Production build: `npm run build` (needs the env variables; `next.config.ts` validates them through `src/lib/env.ts`)
+- E2E: `npm run e2e` (added with Playwright in PRI-51)
 - Format: `npm run format`
 - Regenerate API types from `openapi/core-api.yml`: `npm run api:generate`
 - Copy core-api's spec from its `main` and regenerate: `npm run api:sync`
 
-Local backend: run core-api with its `docker compose` setup (`CAPTCHA_PROVIDER=test`, Firebase Auth emulator) and point `NEXT_PUBLIC_API_BASE_URL` at it.
+Local backend: run core-api with its `docker compose` setup (`CAPTCHA_PROVIDER=test`, Firebase Auth emulator) and point `NEXT_PUBLIC_API_BASE_URL` at it. core-api's `.env.example` still allows the old Vite origin (`http://localhost:5173`): set `CORS_ALLOWED_ORIGINS=http://localhost:3000` there for `next dev`.
+
+CI (`.github/workflows/ci.yml`) has two jobs: **Check** (the `npm run check` steps) and **API contract** (the drift checks below). Both must be required status checks on `main` for CI to block a merge (GitHub branch protection).
 
 ## Working on a Linear ticket
 
@@ -83,13 +88,16 @@ tests/e2e/             Playwright
 - Pages in `app/` stay thin: read params, render a feature component. Logic goes in `features/`.
 - One component per file, kebab-case file names, named exports (default exports only where Next.js requires them: `page.tsx`, `layout.tsx`). No barrel `index.ts` files.
 - Tests sit next to the code they test (`gating.ts` + `gating.test.ts`).
-- knip fails CI on unused files, exports, and dependencies: delete code you stop using.
-- Every env variable is read once in `src/lib/env.ts` and validated with Zod.
+- knip fails CI on unused files, exports, and dependencies: delete code you stop using. `knip.config.ts` has temporary exceptions; remove each when its ticket lands (generated types: PRI-35; hugeicons: PRI-34).
+- ESLint also fails on: default exports outside Next.js special files (`page.tsx`, `layout.tsx`, …), `route.ts` files and `'use server'` (rule 2), and `console` calls (rule 1; a log of IDs needs a reviewed `eslint-disable-next-line` comment). `eslint.config.test.ts` proves each rule fires; add a case there when you add a rule.
+- Empty folders hold a `.gitkeep`; delete it when the folder gets its first file.
+- Page props: type `params` as `{ params: Promise<{ id: string }> }`, not Next's generated `PageProps`, so `tsc` runs without `next typegen`.
+- Every env variable is read once in `src/lib/env.ts` and validated with Zod. Write each as `process.env.NEXT_PUBLIC_…` in full (Next.js only inlines literal references). A new variable goes in `env.ts`, `.env.example`, the `env` block of `vitest.config.mts`, and Vercel's Production and Preview settings.
 
 ## API conventions
 
 - Call core-api only through `src/api/client.ts`. It sets the base URL, attaches `Authorization: Bearer <Firebase ID token>` to firm calls (the SDK refreshes the token), and sends `X-Captcha-Token` on `POST /public/intake` and `POST /public/attachments`.
-- **Contract:** `openapi/core-api.yml` is a copy of core-api's committed spec (PRI-57). CI regenerates the types and fails on a diff, and fails when the copy differs from core-api `main`. Fix with `npm run api:sync`, then fix whatever no longer compiles. Until PRI-57 lands, response enums (`status`, `conflictStatus`, `scanStatus`, …) are typed `string`: compare them only against the constants in the feature's `status.ts`, never inline literals.
+- **Contract:** `openapi/core-api.yml` is a copy of core-api's committed spec (PRI-57). CI regenerates the types and fails on a diff, and fails when the copy differs from core-api `main`. Fix with `npm run api:sync`, then fix whatever no longer compiles. PRI-57 has landed, so enum fields (`status`, `conflictStatus`, `scanStatus`, …) are string-literal unions in the generated types: use those types (`components['schemas']['…']['status']`) and let tsc catch typos, never a hand-written union.
 - JSON fields are camelCase. Enum values are core-api's database literals (`conflict_review`, `review_needed`, `no-conflict`, `pi_slip_and_fall`). Never invent a frontend spelling.
 - **Absent, not null.** core-api omits null fields (`lsoNumber` for staff, `nextCursor` on the last page, `resolution` on an unresolved match). Lists that always exist come back as `[]`.
 - **Errors** are `{ error: { code, message, fields? } }`; `fields` is `[{ field, message }]`, and messages never echo what the user typed. `src/api/errors.ts` maps codes to messages:
@@ -114,13 +122,13 @@ tests/e2e/             Playwright
 
 Checked against core-api `main` on 2026-12-11.
 
-| Feature | Endpoints |
-| -- | -- |
-| auth | `GET /auth/me` → `{ id, name, email, role, firm { id, name }, lsoNumber? }` |
-| intake | `POST /public/attachments` (CAPTCHA) → signed `PUT`; `POST /public/intake` (CAPTCHA) → 201 `{ reference }` |
-| submissions | `GET /submissions` (`status`, `conflictStatus`, `assignedTo`, `matterType`); `GET /submissions/:id`; `POST …/assign { userId }`, `…/accept`, `…/decline { reasonCode }`; `GET …/attachments/:attachmentId/url`; `GET /users` (assignee picker) |
-| conflicts | `GET /conflicts` (`q`, `relationship`, `matterStatus`, `includeDeleted`); `POST /conflicts`; `PATCH`/`DELETE /conflicts/:id`; `GET /conflicts/template`; `POST /conflicts/import?mode=preview\|commit` (multipart `file`, `previewToken`); `POST /submissions/:id/conflicts/check` (lawyer); `POST /submissions/:id/conflicts/:matchId/resolve { resolution }` (lawyer) |
-| drafting | `POST /submissions/:id/authorize { lawyerName, lsoNumber }` (lawyer); `POST /submissions/:id/draft { placeOfTrial?, simplified }` → 202; `GET /submissions/:id/drafts`; `GET /drafts/:id`; `POST /drafts/:id/certify { factsVerified, lawConfirmed, lawyerName, lsoNumber }` (lawyer); `GET /drafts/:id/download` |
+| Feature     | Endpoints                                                                                                                                                                                                                                                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| auth        | `GET /auth/me` → `{ id, name, email, role, firm { id, name }, lsoNumber? }`                                                                                                                                                                                                                                                                                             |
+| intake      | `POST /public/attachments` (CAPTCHA) → signed `PUT`; `POST /public/intake` (CAPTCHA) → 201 `{ reference }`                                                                                                                                                                                                                                                              |
+| submissions | `GET /submissions` (`status`, `conflictStatus`, `assignedTo`, `matterType`); `GET /submissions/:id`; `POST …/assign { userId }`, `…/accept`, `…/decline { reasonCode }`; `GET …/attachments/:attachmentId/url`; `GET /users` (assignee picker)                                                                                                                          |
+| conflicts   | `GET /conflicts` (`q`, `relationship`, `matterStatus`, `includeDeleted`); `POST /conflicts`; `PATCH`/`DELETE /conflicts/:id`; `GET /conflicts/template`; `POST /conflicts/import?mode=preview\|commit` (multipart `file`, `previewToken`); `POST /submissions/:id/conflicts/check` (lawyer); `POST /submissions/:id/conflicts/:matchId/resolve { resolution }` (lawyer) |
+| drafting    | `POST /submissions/:id/authorize { lawyerName, lsoNumber }` (lawyer); `POST /submissions/:id/draft { placeOfTrial?, simplified }` → 202; `GET /submissions/:id/drafts`; `GET /drafts/:id`; `POST /drafts/:id/certify { factsVerified, lawConfirmed, lawyerName, lsoNumber }` (lawyer); `GET /drafts/:id/download`                                                       |
 
 ## Auth
 
@@ -150,13 +158,13 @@ Checked against core-api `main` on 2026-12-11.
 
 ### Status-to-action matrix (LLD §9.2)
 
-| Action | conflict_review | authorized | drafted | certified | declined |
-| -- | -- | -- | -- | -- | -- |
-| Resolve match | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Authorize | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Generate draft | ❌ | ✅ | ✅ (new version) | ❌ | ❌ |
-| Certify | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Download | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Action         | conflict_review | authorized | drafted          | certified | declined |
+| -------------- | --------------- | ---------- | ---------------- | --------- | -------- |
+| Resolve match  | ✅              | ❌         | ❌               | ❌        | ❌       |
+| Authorize      | ✅              | ❌         | ❌               | ❌        | ❌       |
+| Generate draft | ❌              | ✅         | ✅ (new version) | ❌        | ❌       |
+| Certify        | ❌              | ❌         | ✅               | ❌        | ❌       |
+| Download       | ❌              | ❌         | ❌               | ✅        | ❌       |
 
 `new` and `triage` allow none of these. Triage: assign in `new`/`triage`; accept in `triage` only (assign first); decline in `new`, `triage`, `conflict_review`.
 
@@ -170,7 +178,7 @@ Checked against core-api `main` on 2026-12-11.
 
 ## Deployment
 
-- Vercel: production from `main`, a preview per PR (Deployment Protection on). Function region `yul1`.
+- Vercel: production from `main`, a preview per PR (Deployment Protection on). Function region `yul1`, set in `vercel.json` (needs the Pro plan). The project, its env variables, and Deployment Protection are set in the Vercel dashboard: see the README.
 - Previews point at a non-production core-api, never production data. core-api's `CORS_ALLOWED_ORIGINS` and the storage bucket's CORS must allow the site's origin (PRI-16).
 
 ## Open decisions (don't settle silently)
@@ -192,14 +200,14 @@ External blockers (build against mocks until resolved): CAPTCHA keys, Canadian o
 
 ## Ticket map (M2 frontend)
 
-| Area | Tickets |
-| -- | -- |
-| Foundation | PRI-33 scaffold · PRI-34 components and layouts · PRI-35 API client · PRI-36 login |
+| Area          | Tickets                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| Foundation    | PRI-33 scaffold · PRI-34 components and layouts · PRI-35 API client · PRI-36 login                           |
 | Public intake | PRI-37 page and disclaimer · PRI-38 form · PRI-41 uploads · PRI-40 submit and CAPTCHA · PRI-50 accessibility |
-| Firm portal | PRI-42 queue · PRI-44 detail and gating · PRI-45 triage |
-| Conflicts | PRI-39 list · PRI-43 import · PRI-46 match review |
-| Drafting | PRI-47 authorize · PRI-48 generate and review · PRI-49 certify and download |
-| Cross-cutting | PRI-51 end-to-end tests |
+| Firm portal   | PRI-42 queue · PRI-44 detail and gating · PRI-45 triage                                                      |
+| Conflicts     | PRI-39 list · PRI-43 import · PRI-46 match review                                                            |
+| Drafting      | PRI-47 authorize · PRI-48 generate and review · PRI-49 certify and download                                  |
+| Cross-cutting | PRI-51 end-to-end tests                                                                                      |
 
 ## Behavioural guidelines
 
@@ -212,6 +220,7 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
 
 Before implementing:
+
 - State your assumptions explicitly. If uncertain, ask.
 - If multiple interpretations exist, present them - don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
@@ -234,12 +243,14 @@ Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, sim
 **Touch only what you must. Clean up only your own mess.**
 
 When editing existing code:
+
 - Don't "improve" adjacent code, comments, or formatting.
 - Don't refactor things that aren't broken.
 - Match existing style, even if you'd do it differently.
 - If you notice unrelated dead code, mention it - don't delete it.
 
 When your changes create orphans:
+
 - Remove imports/variables/functions that YOUR changes made unused.
 - Don't remove pre-existing dead code unless asked.
 
@@ -250,11 +261,13 @@ The test: Every changed line should trace directly to the user's request.
 **Define success criteria. Loop until verified.**
 
 Transform tasks into verifiable goals:
+
 - "Add validation" → "Write tests for invalid inputs, then make them pass"
 - "Fix the bug" → "Write a test that reproduces it, then make it pass"
 - "Refactor X" → "Ensure tests pass before and after"
 
 For multi-step tasks, state a brief plan:
+
 ```
 1. [Step] → verify: [check]
 2. [Step] → verify: [check]

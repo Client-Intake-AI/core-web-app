@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+// The only place that reads environment variables. Next.js inlines NEXT_PUBLIC_* values into the browser bundle
+// at build time, and only when each is written out as process.env.NEXT_PUBLIC_..., so list them one by one.
+// None of them is a secret (CLAUDE.md rule 3).
+const envSchema = z.object({
+	NEXT_PUBLIC_API_BASE_URL: z
+		.url({ protocol: /^https?$/ })
+		.refine((url) => !url.endsWith('/'), 'must not end with a slash'),
+	NEXT_PUBLIC_CAPTCHA_SITE_KEY: z.string().min(1),
+	NEXT_PUBLIC_FIREBASE_API_KEY: z.string().min(1),
+	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: z.string().min(1),
+	NEXT_PUBLIC_FIREBASE_PROJECT_ID: z.string().min(1),
+});
+
+type Env = z.infer<typeof envSchema>;
+
+export function parseEnv(source: Record<keyof Env, string | undefined>): Env {
+	const result = envSchema.safeParse(source);
+	if (!result.success) {
+		throw new Error(`Invalid environment variables (see .env.example):\n${z.prettifyError(result.error)}`);
+	}
+	return result.data;
+}
+
+/** @public Read by the API client and Firebase setup (PRI-35, PRI-36). */
+export const env = parseEnv({
+	NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
+	NEXT_PUBLIC_CAPTCHA_SITE_KEY: process.env.NEXT_PUBLIC_CAPTCHA_SITE_KEY,
+	NEXT_PUBLIC_FIREBASE_API_KEY: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+	NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+});
