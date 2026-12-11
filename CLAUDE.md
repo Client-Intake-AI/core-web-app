@@ -1,10 +1,213 @@
-# CLAUDE.md
+# core-web-app
+
+Frontend for the **[P0] Client Intake Portal**. Prospective clients fill in the public "Get a Case Review" form. Firm users sign in to triage submissions, review conflict matches, authorize matters, generate an AI-assisted draft Ontario Statement of Claim (Form 14A), certify it, and download it. A lawyer authorizes and certifies every step. The AI never signs or files.
+
+All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browser client of its REST API, and it holds no business rules of its own beyond showing which actions are available.
+
+- Design (source of truth): [P0] Low Level Design Overview — https://linear.app/prince-minhas/document/p0-low-level-design-overview-bad9d0acf55d
+- Requirements + prototype (`IntakePortalAndClaimDrafter.jsx`): https://linear.app/prince-minhas/document/client-intake-portal-requirements-bf9511462ee6
+- Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
+- Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
+
+**Status (2026-12-11):** the repo still holds the Vite prototype. PRI-33 replaces it with the Next.js setup this file describes. Until then, the commands, folders, and CI checks below are the target, not what's here.
+
+## Stack
+
+TypeScript (strict) · React · Next.js (App Router) · Tailwind CSS 4 · shadcn/ui (`base-maia` style, Base UI) · hugeicons · Figtree · TanStack Query · React Hook Form + Zod · openapi-typescript + openapi-fetch · Firebase Authentication JS SDK · Vitest + Testing Library · MSW · Playwright · npm. Hosted on Vercel.
+
+Add a library only when none of these covers the need, and say why in the PR.
+
+## Commands
+
+- Dev server: `npm run dev` (first time: `cp .env.example .env.local`)
+- Everything CI runs: `npm run check` (tsc, ESLint, Prettier check, Vitest, knip)
+- Unit tests: `npm test` · E2E: `npm run e2e`
+- Format: `npm run format`
+- Regenerate API types from `openapi/core-api.yml`: `npm run api:generate`
+- Copy core-api's spec from its `main` and regenerate: `npm run api:sync`
+
+Local backend: run core-api with its `docker compose` setup (`CAPTCHA_PROVIDER=test`, Firebase Auth emulator) and point `NEXT_PUBLIC_API_BASE_URL` at it.
+
+## Working on a Linear ticket
+
+1. Read the ticket (e.g. PRI-38) in full. Its **Acceptance criteria** define done.
+2. Check the tickets it is blocked by are merged. If not, stop and say so.
+3. Stay inside the ticket's scope. Aim for roughly ≤1,000 changed lines including tests. If it is clearly going over, propose a split.
+4. Every acceptance criterion needs a test. Name tests after the behaviour they check.
+5. Use the Linear branch name (e.g. `prince4161/pri-38-...`). The PR description lists each acceptance criterion with how it is met.
+6. If the ticket and core-api disagree, core-api `main` wins: check its code or spec, and flag the difference in the PR. If the ticket depends on an open decision (below), don't pick silently.
+
+## Rules that must always hold
+
+Breaking one is a bug even if the ticket's tests pass.
+
+1. **No client data leaves the browser except to core-api and the signed storage URL.** No analytics, session replay, or error-reporting tool may capture form values, answers, names, drafts, or file names. Never `console.log` them. Log IDs only.
+2. **Next.js server code never handles client data.** No route handlers, server actions, or server-side fetches that read or proxy intake answers, drafts, or attachments. Firm pages fetch in the browser (client components). This is the data-residency rule: Vercel functions run in `yul1` (Montréal), but client data must still go straight from the browser to core-api.
+3. **Secrets never reach the repo or the browser.** Only `NEXT_PUBLIC_*` variables exist, and none is a secret: API base URL, CAPTCHA site key, Firebase web config. The LLM key, CAPTCHA secret, and storage keys live only in core-api.
+4. **API types come only from `src/api/generated/`.** Never hand-write a request or response type, and never edit generated files.
+5. **core-api is the source of truth for permissions.** The UI hides or disables actions it knows will fail, but it always handles the 401/403/409/422 that comes back anyway: show the reason and refetch.
+6. **No AI-generated text on public pages.** Drafts and analysis appear only in the firm portal.
+7. **Lawyer-only actions** (resolve, authorize, certify, re-run conflict check) are hidden or disabled for `staff`. The LSO number sent is always the signed-in lawyer's own, read-only, from `GET /auth/me`.
+8. **No email or SMS** in P0, and no contact-detail verification.
+9. **Counsel-owned text lives in `src/content/`** (disclaimer, authorization statement, certification attestations), one place each, so counsel can edit it without touching components.
+
+## Structure
+
+```
+src/
+  app/              routes only: thin pages that compose features
+    (public)/       /, /case-review
+    firm/login/
+    firm/(portal)/  signed-in layout: submissions/, submissions/[id]/, conflicts/
+  features/
+    intake/         the public form: steps, validation, uploads, submit
+    submissions/    queue, detail, triage, action gating
+    conflicts/      conflict list, import, match review
+    drafting/       authorize, generate, review, certify, download
+  api/
+    generated/      openapi-typescript output (never edited)
+    client.ts       the one openapi-fetch client: base URL, bearer token, CAPTCHA header
+    errors.ts       error shape, code → message mapping
+  auth/             Firebase sign-in, session, current user
+  components/
+    ui/             shadcn components
+    layout/         public and firm shells
+  content/          counsel-owned text
+  question-sets/    PI question sets by version
+  lib/              env.ts and small shared helpers
+openapi/core-api.yml   vendored copy of core-api's spec
+tests/e2e/             Playwright
+```
+
+- **Imports flow one way: `app` → `features` → shared** (`api`, `auth`, `components`, `content`, `question-sets`, `lib`). Features never import each other; shared code never imports a feature. `eslint-plugin-boundaries` enforces it. When two features need the same code, move it down to shared.
+- Pages in `app/` stay thin: read params, render a feature component. Logic goes in `features/`.
+- One component per file, kebab-case file names, named exports (default exports only where Next.js requires them: `page.tsx`, `layout.tsx`). No barrel `index.ts` files.
+- Tests sit next to the code they test (`gating.ts` + `gating.test.ts`).
+- knip fails CI on unused files, exports, and dependencies: delete code you stop using.
+- Every env variable is read once in `src/lib/env.ts` and validated with Zod.
+
+## API conventions
+
+- Call core-api only through `src/api/client.ts`. It sets the base URL, attaches `Authorization: Bearer <Firebase ID token>` to firm calls (the SDK refreshes the token), and sends `X-Captcha-Token` on `POST /public/intake` and `POST /public/attachments`.
+- **Contract:** `openapi/core-api.yml` is a copy of core-api's committed spec (PRI-57). CI regenerates the types and fails on a diff, and fails when the copy differs from core-api `main`. Fix with `npm run api:sync`, then fix whatever no longer compiles. Until PRI-57 lands, response enums (`status`, `conflictStatus`, `scanStatus`, …) are typed `string`: compare them only against the constants in the feature's `status.ts`, never inline literals.
+- JSON fields are camelCase. Enum values are core-api's database literals (`conflict_review`, `review_needed`, `no-conflict`, `pi_slip_and_fall`). Never invent a frontend spelling.
+- **Absent, not null.** core-api omits null fields (`lsoNumber` for staff, `nextCursor` on the last page, `resolution` on an unresolved match). Lists that always exist come back as `[]`.
+- **Errors** are `{ error: { code, message, fields? } }`; `fields` is `[{ field, message }]`, and messages never echo what the user typed. `src/api/errors.ts` maps codes to messages:
+  - 401 `UNAUTHENTICATED` → sign-in, then back to the page
+  - 403 `FORBIDDEN` → another firm's resource or the wrong role: "You don't have permission to do this"
+  - 404 `NOT_FOUND`
+  - 409 `INVALID_STATE`, `MATTER_DECLINED` → show the reason, refetch the submission. 409 `DUPLICATE_ENTRY` (conflict list). 409 `PREVIEW_USED`, `PREVIEW_EXPIRED`, `LIST_CHANGED` (import)
+  - 413 `REQUEST_ENTITY_TOO_LARGE` (import file)
+  - 422 `VALIDATION_FAILED`, `PRECONDITION_FAILED` → per-field errors; `INVALID_FILE` (import); `CAPTCHA_REQUIRED`, `CAPTCHA_INVALID` → reset the widget
+  - 429 `RATE_LIMITED` → retry message from `Retry-After` (seconds)
+  - 503 `CAPTCHA_UNAVAILABLE` → nothing was saved, try again
+  - 400 `BAD_REQUEST`, 500 `INTERNAL_SERVER_ERROR` → generic message with the `X-Request-Id`
+  - Framework errors use the HTTP status name as `code`; map unknown codes by status.
+- Field paths follow the request shape: `answers.vehicles[0].driver`, `attachmentIds[2]`, `aliases[1]`. Map them to the input that produced them.
+- **Lists** are keyset-paginated: send `limit` (1–100, default 25) and `cursor`, read `{ items, nextCursor }`. No page numbers or totals: use "Load more" or infinite queries. Order is fixed by core-api.
+- **Async work** returns 202 with an ID (`{ jobId }`, `{ draftId, version }`). Poll the resource with TanStack Query's `refetchInterval` until it settles; drafts can take minutes (retries with backoff), so never cut off at a fixed timeout.
+- **Downloads** (`GET /drafts/:id/download`, `GET /conflicts/template`) need the bearer token: fetch, then save the blob. CORS exposes only `X-Request-Id` and `Retry-After`, so name files yourself: `statement-of-claim-<submissionId>-v<version>.docx` and `conflict-list-template.xlsx`.
+- Attachment files go straight between the browser and the bucket through signed URLs: `PUT` with exactly the returned `uploadHeaders`; open a firm-side file with a fresh `GET /submissions/:id/attachments/:attachmentId/url` on each click (5-minute URLs, never cached or logged).
+- After a mutation, invalidate the queries it affects (the submission, the queue, the conflict list). Don't patch the cache by hand.
+
+## Endpoints by feature
+
+Checked against core-api `main` on 2026-12-11.
+
+| Feature | Endpoints |
+| -- | -- |
+| auth | `GET /auth/me` → `{ id, name, email, role, firm { id, name }, lsoNumber? }` |
+| intake | `POST /public/attachments` (CAPTCHA) → signed `PUT`; `POST /public/intake` (CAPTCHA) → 201 `{ reference }` |
+| submissions | `GET /submissions` (`status`, `conflictStatus`, `assignedTo`, `matterType`); `GET /submissions/:id`; `POST …/assign { userId }`, `…/accept`, `…/decline { reasonCode }`; `GET …/attachments/:attachmentId/url`; `GET /users` (assignee picker) |
+| conflicts | `GET /conflicts` (`q`, `relationship`, `matterStatus`, `includeDeleted`); `POST /conflicts`; `PATCH`/`DELETE /conflicts/:id`; `GET /conflicts/template`; `POST /conflicts/import?mode=preview\|commit` (multipart `file`, `previewToken`); `POST /submissions/:id/conflicts/check` (lawyer); `POST /submissions/:id/conflicts/:matchId/resolve { resolution }` (lawyer) |
+| drafting | `POST /submissions/:id/authorize { lawyerName, lsoNumber }` (lawyer); `POST /submissions/:id/draft { placeOfTrial?, simplified }` → 202; `GET /submissions/:id/drafts`; `GET /drafts/:id`; `POST /drafts/:id/certify { factsVerified, lawConfirmed, lawyerName, lsoNumber }` (lawyer); `GET /drafts/:id/download` |
+
+## Auth
+
+- Firm users sign in with email and password through the Firebase JS SDK. core-api has no login endpoint. Accounts are created by an admin (core-api's `provisionUser`), with a temporary password; password change and reset are out of P0.
+- After sign-in, load `GET /auth/me` and keep it as the current user. It drives role checks and prefills the lawyer's name and LSO number.
+- A 401 can come at any time (revoked token, disabled user), and right after a Firebase sign-in when the account has no core-api user. On 401: sign out, clear the query cache, go to `/firm/login?next=<path>`.
+- Signing out clears every cached query (`queryClient.clear()`), so no client data stays in memory.
+- The `/firm` session check runs in the browser (the portal layout), not in middleware, because the token lives in the Firebase SDK.
+
+## Public intake
+
+- The form asks question set **version 2** (core-api `intake/PiQuestionSets.kt`). `src/question-sets/` mirrors it exactly: keys, required flags, limits, and choice values. core-api refuses unknown keys, so send only the chosen matter type's keys and only questions that are showing. Drop answers (and files) of questions that get hidden.
+- Keep every version core-api has published (v1 and v2). The submission detail page labels stored answers with the version in `answersSchemaVersion`.
+- When core-api adds a question-set version, add it here as a new file and make it current. Never change an existing version.
+- Omit unanswered optional questions. Blank names in `opposingParties` are refused: drop them.
+- CAPTCHA tokens are single use: a fresh one for each upload and for the intake.
+- Uploads: PDF, JPEG, PNG; ≤20 MB; ≤10 files across all attachment areas; `category` is the area (`police_report`, `medical`, `income`, `photos`). The intake must follow within 24 hours of an upload.
+- The confirmation screen is the client's only receipt (no email). It repeats the disclaimer and shows no AI output.
+
+## Firm portal
+
+- **Action gating** lives in `features/submissions/gating.ts`, a pure function of the submission, its drafts, and the current user. It checks in core-api's guard order: role → status (matrix below) → newest completed draft (certify) → any current `decline` resolution → preconditions. Each disabled action carries a reason. One unit test per matrix row.
+- Superseded conflict matches (`supersededAt` set) are history: shown greyed or hidden, never resolvable.
+- `recheckNeeded` comes from core-api; don't compute it.
+- The DRAFT label: `GET /drafts/:id` already puts it at the top of `body` until certification. Show a persistent label around the draft too, and never add one inside the text.
+- `simplified` (Rule 76) has no default: the user must choose before a draft can be generated.
+
+### Status-to-action matrix (LLD §9.2)
+
+| Action | conflict_review | authorized | drafted | certified | declined |
+| -- | -- | -- | -- | -- | -- |
+| Resolve match | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Authorize | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Generate draft | ❌ | ✅ | ✅ (new version) | ❌ | ❌ |
+| Certify | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Download | ❌ | ❌ | ❌ | ✅ | ❌ |
+
+`new` and `triage` allow none of these. Triage: assign in `new`/`triage`; accept in `triage` only (assign first); decline in `new`, `triage`, `conflict_review`.
+
+## Testing
+
+- Unit tests (Vitest + Testing Library) next to the code, for every rule: gating, question-set visibility, error mapping, field-path mapping.
+- API mocks (MSW) are typed from the generated types, so a contract change breaks the mocks at compile time.
+- Playwright (`tests/e2e/`) runs the intake-to-download flow against mocks in CI, and against staging before a release (PRI-51).
+- Test data is synthetic. Never paste real client data into fixtures, screenshots, or bug reports.
+- Accessibility: public pages meet WCAG 2.0 AA (AODA). Run axe in component tests for the form steps (PRI-50).
+
+## Deployment
+
+- Vercel: production from `main`, a preview per PR (Deployment Protection on). Function region `yul1`.
+- Previews point at a non-production core-api, never production data. core-api's `CORS_ALLOWED_ORIGINS` and the storage bucket's CORS must allow the site's origin (PRI-16).
+
+## Open decisions (don't settle silently)
+
+Flag these in the PR if a ticket runs into them:
+
+- CAPTCHA provider: Turnstile, hCaptcha, or reCAPTCHA v2 (no v3) — PRI-22, PRI-40
+- HEIC uploads — PRI-23, PRI-41
+- Who can edit and import the conflict list (core-api allows all roles today) — PRI-19, PRI-24
+- Rule 76 simplified-procedure default (none: the user chooses) — PRI-29, PRI-48
+- Whether decline is allowed after authorization (not today) — PRI-18
+- Decline reason codes (provisional) — PRI-18
+- Disclaimer wording and whether to record its version — PRI-37
+- Attestation wording (prototype text, pending counsel) — PRI-49
+- PDF output in addition to DOCX — PRI-31
+- Whether to show the submission reference to the client — PRI-37
+
+External blockers (build against mocks until resolved): CAPTCHA keys, Canadian object storage, counsel approval of the PI templates (production returns `TEMPLATE_NOT_APPROVED` until then).
+
+## Ticket map (M2 frontend)
+
+| Area | Tickets |
+| -- | -- |
+| Foundation | PRI-33 scaffold · PRI-34 components and layouts · PRI-35 API client · PRI-36 login |
+| Public intake | PRI-37 page and disclaimer · PRI-38 form · PRI-41 uploads · PRI-40 submit and CAPTCHA · PRI-50 accessibility |
+| Firm portal | PRI-42 queue · PRI-44 detail and gating · PRI-45 triage |
+| Conflicts | PRI-39 list · PRI-43 import · PRI-46 match review |
+| Drafting | PRI-47 authorize · PRI-48 generate and review · PRI-49 certify and download |
+| Cross-cutting | PRI-51 end-to-end tests |
+
+## Behavioural guidelines
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
-## 1. Think Before Coding
+### 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
 
@@ -14,7 +217,7 @@ Before implementing:
 - If a simpler approach exists, say so. Push back when warranted.
 - If something is unclear, stop. Name what's confusing. Ask.
 
-## 2. Simplicity First
+### 2. Simplicity First
 
 **Minimum code that solves the problem. Nothing speculative.**
 
@@ -26,7 +229,7 @@ Before implementing:
 
 Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
 
-## 3. Surgical Changes
+### 3. Surgical Changes
 
 **Touch only what you must. Clean up only your own mess.**
 
@@ -42,7 +245,7 @@ When your changes create orphans:
 
 The test: Every changed line should trace directly to the user's request.
 
-## 4. Goal-Driven Execution
+### 4. Goal-Driven Execution
 
 **Define success criteria. Loop until verified.**
 
