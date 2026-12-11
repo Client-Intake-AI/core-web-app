@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Type-check (tsc, strict)
+        run: npm run typecheck
+      - name: Lint (ESLint, including import boundaries)
+        run: npm run lint
+      - name: Formatting (Prettier)
+        run: npm run format:check
+      - name: Unit tests (Vitest)
+        run: npm test
+      - name: Unused files, exports, and dependencies (knip)
+        run: npm run knip
+
+  api-contract:
+    name: API contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Generated types match openapi/core-api.yml
+        run: |
+          npm run api:generate
+          if [ -n "$(git status --porcelain -- src/api/generated)" ]; then
+            git diff -- src/api/generated
+            echo "::error::src/api/generated/ doesn't match openapi/core-api.yml. Run 'npm run api:generate' and commit the result (never edit generated files)."
+            exit 1
+          fi
+      - name: openapi/core-api.yml matches core-api main
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/Client-Intake-AI/core-api/main/openapi/core-api.yml -o /tmp/core-api.yml
+          if ! diff -u openapi/core-api.yml /tmp/core-api.yml; then
+            echo "::error::openapi/core-api.yml differs from core-api main. Run 'npm run api:sync', fix whatever no longer compiles, and commit."
+            exit 1
+          fi
