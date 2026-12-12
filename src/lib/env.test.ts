@@ -4,6 +4,7 @@ import { parseEnv } from './env';
 
 const required = {
 	NEXT_PUBLIC_API_BASE_URL: 'https://api.example.test',
+	NEXT_PUBLIC_CAPTCHA_PROVIDER: 'turnstile',
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: 'site-key',
 	NEXT_PUBLIC_FIREBASE_API_KEY: 'web-api-key',
 	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
@@ -33,6 +34,12 @@ describe('parseEnv', () => {
 	it('fails when the Firebase Auth emulator URL is not a URL', () => {
 		expect(() => parseEnv({ ...valid, NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: 'localhost:9099' })).toThrow(
 			'NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL',
+		);
+	});
+
+	it('fails when the CAPTCHA provider is not one core-api supports', () => {
+		expect(() => parseEnv({ ...valid, NEXT_PUBLIC_CAPTCHA_PROVIDER: 'recaptcha-v3' })).toThrow(
+			'NEXT_PUBLIC_CAPTCHA_PROVIDER',
 		);
 	});
 

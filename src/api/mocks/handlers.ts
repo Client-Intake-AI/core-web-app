@@ -34,8 +34,15 @@ export const handlers = [
 			);
 		},
 	),
-	http.post<never, Schemas['IntakeRequest'], Schemas['IntakeResponse']>(url('/public/intake'), () =>
-		HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 }),
+	http.post<never, Schemas['IntakeRequest'], Schemas['IntakeResponse'] | Schemas['ErrorResponse']>(
+		url('/public/intake'),
+		({ request }) =>
+			request.headers.get('X-Captcha-Token')
+				? HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 })
+				: HttpResponse.json(
+						{ error: { code: 'CAPTCHA_REQUIRED', message: 'A CAPTCHA token is required' } },
+						{ status: 422 },
+					),
 	),
 
 	// Auth and users

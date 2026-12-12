@@ -9,7 +9,7 @@ All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browse
 - Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
 - Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
 
-**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. PRI-37 added the case-review page's disclaimer gate and the confirmation screen. PRI-38 added question set v2 (`src/question-sets/`) and the multi-step intake form, which sends `POST /public/intake` without a CAPTCHA token until PRI-40 (see Public intake). The other feature folders are empty until their tickets. Playwright arrives with PRI-51.
+**Status (2026-12-12):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. PRI-37 added the case-review page's disclaimer gate and the confirmation screen. PRI-38 added question set v2 (`src/question-sets/`) and the multi-step intake form. PRI-40 added the CAPTCHA widget and the submit flow with its error handling (see Public intake). The other feature folders are empty until their tickets. Playwright arrives with PRI-51.
 
 ## Stack
 
@@ -29,7 +29,7 @@ Versions: Node 24 (`.nvmrc`) with npm 11 (npm 10.9 crashes resolving Vitest's pe
 - Regenerate API types from `openapi/core-api.yml`: `npm run api:generate`
 - Copy core-api's spec from its `main` and regenerate: `npm run api:sync`
 
-Local backend: run core-api with its `docker compose` setup (`CAPTCHA_PROVIDER=test`, Firebase Auth emulator) and point `NEXT_PUBLIC_API_BASE_URL` at it, and `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL` at its emulator (`http://localhost:9099`); sign in with a user made by core-api's `provisionUser`. core-api's `.env.example` still allows the old Vite origin (`http://localhost:5173`): set `CORS_ALLOWED_ORIGINS=http://localhost:3000` there for `next dev`.
+Local backend: run core-api with its `docker compose` setup (`CAPTCHA_PROVIDER=test`, matched by `NEXT_PUBLIC_CAPTCHA_PROVIDER=test` here; Firebase Auth emulator) and point `NEXT_PUBLIC_API_BASE_URL` at it, and `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL` at its emulator (`http://localhost:9099`); sign in with a user made by core-api's `provisionUser`. core-api's `.env.example` still allows the old Vite origin (`http://localhost:5173`): set `CORS_ALLOWED_ORIGINS=http://localhost:3000` there for `next dev`.
 
 CI (`.github/workflows/ci.yml`) has two jobs: **Check** (the `npm run check` steps) and **API contract** (the drift checks below). Both must be required status checks on `main` for CI to block a merge (GitHub branch protection).
 
@@ -48,7 +48,7 @@ Breaking one is a bug even if the ticket's tests pass.
 
 1. **No client data leaves the browser except to core-api and the signed storage URL.** No analytics, session replay, or error-reporting tool may capture form values, answers, names, drafts, or file names. Never `console.log` them. Log IDs only.
 2. **Next.js server code never handles client data.** No route handlers, server actions, or server-side fetches that read or proxy intake answers, drafts, or attachments. Firm pages fetch in the browser (client components). This is the data-residency rule: Vercel functions run in `yul1` (Montréal), but client data must still go straight from the browser to core-api.
-3. **Secrets never reach the repo or the browser.** Only `NEXT_PUBLIC_*` variables exist, and none is a secret: API base URL, API mocking switch, CAPTCHA site key, Firebase web config. The LLM key, CAPTCHA secret, and storage keys live only in core-api.
+3. **Secrets never reach the repo or the browser.** Only `NEXT_PUBLIC_*` variables exist, and none is a secret: API base URL, API mocking switch, CAPTCHA provider and site key, Firebase web config. The LLM key, CAPTCHA secret, and storage keys live only in core-api.
 4. **API types come only from `src/api/generated/`.** Never hand-write a request or response type, and never edit generated files.
 5. **core-api is the source of truth for permissions.** The UI hides or disables actions it knows will fail, but it always handles the 401/403/409/422 that comes back anyway: show the reason and refetch.
 6. **No AI-generated text on public pages.** Drafts and analysis appear only in the firm portal.
@@ -172,10 +172,11 @@ Checked against core-api `main` on 2026-12-11.
 - `AttachmentArea` marks where each area's upload control goes (shown per config, e.g. police report on "yes"); PRI-41 replaces its contents and adds `attachmentIds` to `toIntakeRequest`.
 - Omit unanswered optional questions. Blank names in `opposingParties` are refused: drop them.
 - CAPTCHA tokens are single use: a fresh one for each upload and for the intake.
+- **CAPTCHA (PRI-40).** `CaptchaWidget` (`features/intake/captcha-widget.tsx`) renders the provider in `NEXT_PUBLIC_CAPTCHA_PROVIDER`, which must match core-api's `CAPTCHA_PROVIDER`: `turnstile`, `hcaptcha`, `recaptcha` (v2; `ProviderCaptcha` loads the provider's script on first show and uses the explicit-render API the three share), or `test` (`TestCaptcha`, a checkbox that gives core-api's test token `test-captcha-pass`: local development, the mocks, and Vitest, which runs with `test`). It reports tokens through `onToken`, and `undefined` when one expires or the widget unmounts. To reset it, remount it with a new `key` (no imperative handle). The provider is still open: choosing one is config, not code. No npm package is used for the widgets. The intake mock answers 422 `CAPTCHA_REQUIRED` without an `X-Captcha-Token` header, like core-api.
 - Uploads: PDF, JPEG, PNG; ≤20 MB; ≤10 files across all attachment areas; `category` is the area (`police_report`, `medical`, `income`, `photos`). The intake must follow within 24 hours of an upload.
 - The confirmation screen is the client's only receipt (no email). It repeats the disclaimer and shows no AI output.
 - **Disclaimer (PRI-37):** wording in `src/content/disclaimer.ts`; `DisclaimerNotice` renders it. `CaseReview` (`features/intake/case-review.tsx`) shows `DisclaimerStep` first and renders `IntakeForm` only after the checkbox is ticked, so the form never needs its own acknowledgement field.
-- `IntakeForm` builds the `POST /public/intake` body with `toIntakeRequest(values)` (`features/intake/intake-request.ts`; it always sets `disclaimerAcknowledged: true`) and hands it to its `onSubmit`, which throws on failure. `CaseReview`'s `onSubmit` sends it and swaps the flow to `<IntakeConfirmation />` on 201; PRI-40 adds the CAPTCHA token there and the 429/503/CAPTCHA messages. The confirmation takes no props and doesn't show `reference` (open decision below); don't pass it core-api data.
+- `IntakeForm` builds the `POST /public/intake` body with `toIntakeRequest(values)` (`features/intake/intake-request.ts`; it always sets `disclaimerAcknowledged: true`) and hands it, with the CAPTCHA token, to its `onSubmit`, which throws on failure. The review step shows the CAPTCHA; Submit without a token shows an inline message and sends nothing. While sending, the button says "Submitting…" and is disabled (no double submits). After any failure the form keeps every answer, shows `<ErrorBanner>` (429 → "try again in N minutes" from `Retry-After`, 503 `CAPTCHA_UNAVAILABLE` → nothing was saved, `CAPTCHA_*`, network), remounts the CAPTCHA (its token may have been used), and for 422 `VALIDATION_FAILED` goes to the first field with an error. `CaseReview`'s `onSubmit` sends the request with `X-Captcha-Token` and swaps the flow to `<IntakeConfirmation />` on 201. The confirmation takes no props and doesn't show `reference` (open decision below); don't pass it core-api data.
 - Don't tell the client they needn't attach documents (the prototype's wording): uploads exist (PRI-41).
 
 ## Firm portal
@@ -218,7 +219,7 @@ Checked against core-api `main` on 2026-12-11.
 
 Flag these in the PR if a ticket runs into them:
 
-- CAPTCHA provider: Turnstile, hCaptcha, or reCAPTCHA v2 (no v3) — PRI-22, PRI-40
+- CAPTCHA provider: Turnstile, hCaptcha, or reCAPTCHA v2 (no v3) — PRI-22, PRI-40. All four of core-api's values work here through `NEXT_PUBLIC_CAPTCHA_PROVIDER`; deciding means setting it (and the site key) on Vercel, and checking whether the provider's script needs a privacy-policy mention
 - HEIC uploads — PRI-23, PRI-41
 - Who can edit and import the conflict list (core-api allows all roles today) — PRI-19, PRI-24
 - Rule 76 simplified-procedure default (none: the user chooses) — PRI-29, PRI-48

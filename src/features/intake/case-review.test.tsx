@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 
@@ -9,8 +9,43 @@ import { disclaimer } from '@/content/disclaimer';
 import { env } from '@/lib/env';
 
 import { CaseReview } from './case-review';
+import { TEST_CAPTCHA_TOKEN } from './test-captcha';
 
 const formStart = { name: 'Your contact details' };
+const intakeUrl = `${env.NEXT_PUBLIC_API_BASE_URL}/public/intake`;
+
+/** Goes through the disclaimer and a slip-and-fall intake with its required answers, then submits it. */
+async function submitIntake(user: UserEvent) {
+	const textbox = (name: string) => screen.getByRole('textbox', { name });
+	const next = () => user.click(screen.getByRole('button', { name: 'Next' }));
+
+	await user.click(screen.getByRole('checkbox', { name: disclaimer.acknowledgement }));
+	await user.click(screen.getByRole('button', { name: 'Continue' }));
+	await user.type(textbox('Your full name'), 'Test Client');
+	await user.type(textbox('Email address'), 'client@example.com');
+	await next();
+	await user.click(within(screen.getByRole('radiogroup')).getByRole('radio', { name: 'A slip and fall' }));
+	await next();
+	await user.type(textbox('When did this happen?'), 'Last week');
+	await user.type(textbox('What happened?'), 'I slipped on a wet floor near the entrance.');
+	await user.type(textbox('Where exactly did you fall?'), 'Store entrance');
+	await next();
+	await user.type(textbox('How would you best describe your injuries?'), 'Sprained wrist');
+	await next();
+	await user.click(screen.getByRole('checkbox', { name: /not a robot/ }));
+	await user.click(screen.getByRole('button', { name: 'Submit' }));
+}
+
+function answerIntake(status: number, code: string, headers?: Record<string, string>) {
+	server.use(
+		http.post(intakeUrl, () =>
+			HttpResponse.json(
+				{ error: { code, message: 'Refused' } },
+				{ status, headers: { 'X-Request-Id': 'req-1', ...headers } },
+			),
+		),
+	);
+}
 
 describe('CaseReview', () => {
 	it('shows the disclaimer before the form', () => {
@@ -59,35 +94,56 @@ describe('CaseReview', () => {
 		expect(screen.getByRole('heading', formStart)).toBeInTheDocument();
 	});
 
-	it('sends the completed form to core-api and shows the confirmation', async () => {
+	it('sends the completed form with the CAPTCHA token to core-api and shows the confirmation', async () => {
 		let sent: components['schemas']['IntakeRequest'] | undefined;
+		let token: string | null = null;
 		server.use(
-			http.post(`${env.NEXT_PUBLIC_API_BASE_URL}/public/intake`, async ({ request }) => {
+			http.post(intakeUrl, async ({ request }) => {
 				sent = (await request.json()) as typeof sent;
+				token = request.headers.get('X-Captcha-Token');
 				return HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 });
 			}),
 		);
 		const user = userEvent.setup();
-		const textbox = (name: string) => screen.getByRole('textbox', { name });
-		const next = () => user.click(screen.getByRole('button', { name: 'Next' }));
 		render(<CaseReview />);
 
-		await user.click(screen.getByRole('checkbox', { name: disclaimer.acknowledgement }));
-		await user.click(screen.getByRole('button', { name: 'Continue' }));
-		await user.type(textbox('Your full name'), 'Test Client');
-		await user.type(textbox('Email address'), 'client@example.com');
-		await next();
-		await user.click(within(screen.getByRole('radiogroup')).getByRole('radio', { name: 'A slip and fall' }));
-		await next();
-		await user.type(textbox('When did this happen?'), 'Last week');
-		await user.type(textbox('What happened?'), 'I slipped on a wet floor near the entrance.');
-		await user.type(textbox('Where exactly did you fall?'), 'Store entrance');
-		await next();
-		await user.type(textbox('How would you best describe your injuries?'), 'Sprained wrist');
-		await next();
-		await user.click(screen.getByRole('button', { name: 'Submit' }));
+		await submitIntake(user);
 
 		expect(await screen.findByRole('heading', { level: 1, name: 'Thank you' })).toBeInTheDocument();
 		expect(sent).toMatchObject({ matterType: 'pi_slip_and_fall', disclaimerAcknowledged: true });
+		expect(token).toBe(TEST_CAPTCHA_TOKEN);
+	});
+
+	it('shows a "try again" message using Retry-After when rate limited', async () => {
+		answerIntake(429, 'RATE_LIMITED', { 'Retry-After': '1800' });
+		const user = userEvent.setup();
+		render(<CaseReview />);
+
+		await submitIntake(user);
+
+		expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Please try again in 30 minutes.');
+		expect(screen.getByRole('heading', { level: 2, name: 'Review your answers' })).toBeInTheDocument();
+	});
+
+	it('says nothing was saved when the CAPTCHA provider is unavailable', async () => {
+		answerIntake(503, 'CAPTCHA_UNAVAILABLE');
+		const user = userEvent.setup();
+		render(<CaseReview />);
+
+		await submitIntake(user);
+
+		const alert = await screen.findByRole('alert');
+		expect(alert).toHaveTextContent("We couldn't verify your request just now. Nothing was saved.");
+		expect(alert).toHaveTextContent('Reference: req-1');
+	});
+
+	it('shows a connection message when core-api cannot be reached', async () => {
+		server.use(http.post(intakeUrl, () => HttpResponse.error()));
+		const user = userEvent.setup();
+		render(<CaseReview />);
+
+		await submitIntake(user);
+
+		expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't reach the server.");
 	});
 });
