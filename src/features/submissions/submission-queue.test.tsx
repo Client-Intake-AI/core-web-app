@@ -20,6 +20,7 @@ type Summary = Schemas['SubmissionSummary'];
 
 const SUBMISSIONS_URL = 'http://localhost:8080/submissions';
 const CHECK_URL = 'http://localhost:8080/submissions/:id/conflicts/check';
+const ASSIGN_URL = 'http://localhost:8080/submissions/:id/assign';
 
 // Rows from the fixtures, by client name: a failed check, a re-check marker, a clear check, an assigned matter.
 const [failedRow, recheckRow, clearRow, assignedRow] = submissionSummaries as [Summary, Summary, Summary, Summary];
@@ -198,6 +199,44 @@ describe('SubmissionQueue', () => {
 
 		await screen.findByRole('link', { name: failedRow.clientName });
 		expect(screen.queryByRole('button', { name: /re-run check/i })).not.toBeInTheDocument();
+	});
+
+	it('offers an assignee picker only on rows still in triage', async () => {
+		renderQueue(staff);
+
+		for (const row of [failedRow, recheckRow, clearRow]) {
+			expect(
+				within(await rowOf(row.clientName)).getByRole('combobox', { name: `Assign ${row.clientName}` }),
+			).toBeInTheDocument();
+		}
+		const assigned = within(await rowOf(assignedRow.clientName));
+		expect(assigned.queryByRole('combobox')).not.toBeInTheDocument();
+		expect(assigned.getByText(lawyer.name)).toBeInTheDocument();
+	});
+
+	it('assigns from the row and shows the row in triage once core-api has it', async () => {
+		const user = userEvent.setup();
+		const assigned: { id: string; userId: string }[] = [];
+		serveSubmissions(() =>
+			assigned.length > 0
+				? [{ ...clearRow, status: 'triage', assignedTo: lawyer.id, assigneeName: lawyer.name }]
+				: [clearRow],
+		);
+		server.use(
+			http.post<{ id: string }, Schemas['AssignRequest']>(ASSIGN_URL, async ({ params, request }) => {
+				const { userId } = await request.json();
+				assigned.push({ id: params.id, userId });
+				return HttpResponse.json({ id: params.id, status: 'triage', assignedTo: userId });
+			}),
+		);
+		renderQueue(staff);
+		const row = within(await rowOf(clearRow.clientName));
+
+		await user.click(row.getByRole('combobox', { name: `Assign ${clearRow.clientName}` }));
+		await user.click(await screen.findByRole('option', { name: lawyer.name }));
+
+		expect(await row.findByText('Triage')).toBeInTheDocument();
+		expect(assigned).toEqual([{ id: clearRow.id, userId: lawyer.id }]);
 	});
 
 	it('sends the chosen filters together, as core-api literals', async () => {

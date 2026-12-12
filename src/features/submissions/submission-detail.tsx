@@ -17,6 +17,7 @@ import { DraftsSection } from './drafts-section';
 import { showsGatedActions } from './gating';
 import { StatusStepper } from './status-stepper';
 import { submissionQuery } from './submission-query';
+import { TriagePanel } from './triage-panel';
 import { useActionGating } from './use-action-gating';
 
 type Submission = components['schemas']['SubmissionDetail'];
@@ -64,6 +65,7 @@ function SubmissionView({ submission }: { submission: Submission }) {
 				</Alert>
 			)}
 
+			<TriagePanel submission={submission} />
 			{showsGatedActions(submission.status) && <ActionPanel gates={gates} />}
 
 			<section aria-labelledby="client-heading" className="flex flex-col gap-3">

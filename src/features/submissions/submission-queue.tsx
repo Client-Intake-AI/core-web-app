@@ -14,15 +14,18 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
+import { AssignSelect } from './assign-select';
 import { QueueFilters } from './queue-filters';
 import { RecheckButton } from './recheck-button';
 import { type SubmissionFilters, submissionsQuery } from './submissions-query';
+import { triageActions } from './triage';
 
 const receivedFormat = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
  * The firm's queue (`GET /submissions`): core-api returns only the signed-in firm's submissions, newest first, a page
- * at a time ("Load more"). Each row shows its conflict status and, for lawyers, the re-run conflict check action.
+ * at a time ("Load more"). Each row shows its conflict status, an assignee picker while in triage, and, for lawyers,
+ * the re-run conflict check action.
  */
 export function SubmissionQueue() {
 	const user = useCurrentUser();
@@ -95,7 +98,17 @@ export function SubmissionQueue() {
 									</div>
 								</TableCell>
 								<TableCell>
-									{submission.assigneeName ?? <span className="text-muted-foreground">Unassigned</span>}
+									{triageActions(submission.status).assign ? (
+										<AssignSelect
+											submissionId={submission.id}
+											assignedTo={submission.assignedTo}
+											assigneeName={submission.assigneeName}
+											label={`Assign ${submission.clientName}`}
+											className="relative z-10"
+										/>
+									) : (
+										(submission.assigneeName ?? <span className="text-muted-foreground">Unassigned</span>)
+									)}
 								</TableCell>
 								{isLawyer && (
 									<TableCell className="text-right">

@@ -2,11 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 
-import { api, unwrap } from '@/api/client';
 import { matterTypeLabels, statusBadges } from '@/components/status/status-labels';
 
 import { FilterSelect } from './filter-select';
 import type { SubmissionFilters } from './submissions-query';
+import { usersQuery } from './users-query';
 
 // Filter values are core-api's literals; the options show their labels.
 const optionsOf = <T extends string>(labels: Record<T, string>) =>
@@ -20,12 +20,6 @@ const labelsOf = <T extends string>(badges: Record<T, { label: string }>) =>
 const statusOptions = optionsOf(labelsOf(statusBadges.submission));
 const conflictStatusOptions = optionsOf(labelsOf(statusBadges.conflict));
 const matterTypeOptions = optionsOf(matterTypeLabels);
-
-// Firms are small: the first 100 users (core-api's largest page) are everyone the queue can be assigned to.
-const usersQuery = {
-	queryKey: ['users', 'picker'],
-	queryFn: () => unwrap(api.GET('/users', { params: { query: { limit: 100 } } })),
-};
 
 type QueueFiltersProps = {
 	filters: SubmissionFilters;
