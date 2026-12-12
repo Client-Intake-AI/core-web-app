@@ -9,7 +9,7 @@ const ENVELOPE_FIELDS = new Set(['fullName', 'email', 'phone', 'matterType']);
 
 /**
  * The form field a core-api error path belongs to: `answers.vehicles[0].driver` → `answers.<matterType>.vehicles.0.driver`.
- * Undefined for paths the form has no input for (`attachmentIds[i]` until uploads arrive in PRI-41).
+ * Undefined for paths that aren't form fields: `IntakeForm` shows `attachmentIds[i]` on the i-th file sent instead.
  */
 export function toFieldName(path: string, matterType: MatterType): FieldName | undefined {
 	const dotted = path.replace(/\[(\d+)\]/g, '.$1');

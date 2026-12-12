@@ -37,4 +37,11 @@ describe('toIntakeRequest', () => {
 
 		expect(request.answers).toEqual({ location: 'Store entrance' });
 	});
+
+	it('sends the attachment IDs, and leaves attachmentIds out when there are none', () => {
+		const ids = ['8a6f0c3e-0000-4000-8000-000000000001', '8a6f0c3e-0000-4000-8000-000000000002'];
+
+		expect(toIntakeRequest(values, ids).attachmentIds).toEqual(ids);
+		expect(toIntakeRequest(values, [])).not.toHaveProperty('attachmentIds');
+	});
 });

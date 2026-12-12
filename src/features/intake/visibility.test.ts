@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { piQuestionSetsV2 } from '@/question-sets/pi-v2';
 import type { Question } from '@/question-sets/question-set';
 
-import { isShown } from './visibility';
+import { isShown, shownAttachmentCategories } from './visibility';
 
 function question(matterType: 'pi_motor_vehicle' | 'pi_slip_and_fall', key: string): Question {
 	const found = piQuestionSetsV2[matterType].sections
@@ -50,5 +50,22 @@ describe('isShown', () => {
 
 	it('always shows a question without a condition', () => {
 		expect(isShown(question('pi_motor_vehicle', 'narrative'), {})).toBe(true);
+	});
+});
+
+describe('shownAttachmentCategories', () => {
+	it('always shows the medical and income areas', () => {
+		expect(shownAttachmentCategories(piQuestionSetsV2.pi_motor_vehicle, {})).toEqual(['medical', 'income']);
+	});
+
+	it.each([
+		['pi_motor_vehicle', 'policeReportFiled', 'police_report'],
+		['pi_slip_and_fall', 'photosOrVideo', 'photos'],
+	] as const)('shows the %s %s area only while the answer is "yes"', (matterType, key, category) => {
+		const shown = (answer: string) => shownAttachmentCategories(piQuestionSetsV2[matterType], { [key]: answer });
+
+		expect(shown('yes')).toContain(category);
+		expect(shown('no')).not.toContain(category);
+		expect(shown('unsure')).not.toContain(category);
 	});
 });
