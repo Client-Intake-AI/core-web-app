@@ -1,5 +1,8 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { lawyer } from '@/api/mocks/fixtures';
 
 import { FirmShell } from './firm-shell';
 
@@ -23,5 +26,34 @@ describe('FirmShell', () => {
 		render(<FirmShell>page content</FirmShell>);
 
 		expect(screen.getByRole('main')).toHaveTextContent('page content');
+	});
+
+	it('opens the user menu from the keyboard and signs out', async () => {
+		const user = userEvent.setup();
+		const onSignOut = vi.fn();
+		render(
+			<FirmShell user={lawyer} onSignOut={onSignOut}>
+				content
+			</FirmShell>,
+		);
+
+		await user.tab();
+		await user.tab();
+		await user.tab();
+		expect(screen.getByRole('button', { name: lawyer.name })).toHaveFocus();
+
+		await user.keyboard('{Enter}');
+		expect(await screen.findByText(lawyer.email)).toBeInTheDocument();
+		await user.keyboard('{ArrowDown}');
+		expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus();
+		await user.keyboard('{Enter}');
+
+		expect(onSignOut).toHaveBeenCalledOnce();
+	});
+
+	it('shows no user menu before the user has loaded', () => {
+		render(<FirmShell>content</FirmShell>);
+
+		expect(screen.queryByRole('button')).not.toBeInTheDocument();
 	});
 });
