@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { matterTypeLabels, statusBadges } from '@/components/status/status-labels';
 
-import { FilterSelect } from './filter-select';
+import { FilterSelect } from '@/components/form/filter-select';
 import type { SubmissionFilters } from './submissions-query';
 import { usersQuery } from './users-query';
 

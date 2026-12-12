@@ -3,7 +3,7 @@ import { useController } from 'react-hook-form';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
-import { Field, fieldAria } from './field';
+import { Field, fieldAria } from '@/components/form/field';
 import type { FieldName, IntakeFormValues } from './form-values';
 
 interface TextFieldProps {
