@@ -244,6 +244,8 @@ export const handlers = [
 	),
 	http.post<never, never, Schemas['ConflictImportResponse']>(url('/conflicts/import'), ({ request }) => {
 		const commit = new URL(request.url).searchParams.get('mode') === 'commit';
-		return HttpResponse.json(commit ? { ...importPreview, importId: crypto.randomUUID() } : importPreview);
+		return HttpResponse.json(
+			commit ? { ...importPreview, expiresAt: undefined, importId: crypto.randomUUID() } : importPreview,
+		);
 	}),
 ];

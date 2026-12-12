@@ -308,7 +308,13 @@ export const importPreview: Schemas['ConflictImportResponse'] = {
 	summary: { add: 1, update: 1, unchanged: 0, error: 1 },
 	rows: [
 		{ row: 2, outcome: 'add', name: 'Riley Sample' },
-		{ row: 3, outcome: 'update', name: conflictRecord.name, recordId: conflictRecord.id, changedFields: ['Notes'] },
-		{ row: 4, outcome: 'error', errors: [{ field: 'Relationship', message: 'Relationship is required' }] },
+		{
+			row: 3,
+			outcome: 'update',
+			name: conflictRecord.name,
+			recordId: conflictRecord.id,
+			changedFields: ['responsibleLawyer', 'notes'],
+		},
+		{ row: 4, outcome: 'error', name: 'Casey Example', errors: [{ field: 'Relationship', message: 'is required' }] },
 	],
 };
