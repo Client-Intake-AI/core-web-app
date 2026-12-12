@@ -66,7 +66,7 @@ function SubmissionView({ submission }: { submission: Submission }) {
 			)}
 
 			<TriagePanel submission={submission} />
-			{showsGatedActions(submission.status) && <ActionPanel gates={gates} />}
+			{showsGatedActions(submission.status) && <ActionPanel submissionId={submission.id} gates={gates} />}
 
 			<section aria-labelledby="client-heading" className="flex flex-col gap-3">
 				<h2 id="client-heading" className="text-lg font-semibold">
