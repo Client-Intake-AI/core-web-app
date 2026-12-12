@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { FirmShell } from '@/components/layout/firm-shell';
+import { SessionGate } from '@/auth/session-gate';
 
 export default function PortalLayout({ children }: { children: ReactNode }) {
-	return <FirmShell>{children}</FirmShell>;
+	return <SessionGate>{children}</SessionGate>;
 }
