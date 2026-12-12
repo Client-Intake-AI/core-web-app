@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { ApiProvider } from '@/api/api-provider';
+import { Toaster } from '@/components/ui/sonner';
 
 import './globals.css';
 
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 		<html lang="en">
 			<body>
 				<ApiProvider>{children}</ApiProvider>
+				<Toaster />
 			</body>
 		</html>
 	);
