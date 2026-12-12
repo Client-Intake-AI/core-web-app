@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { describeQuestionSet } from './describe-question-set';
 import { piQuestionSetsV2 } from './pi-v2';
-import type { Question, QuestionSet } from './question-set';
 
 // Copied from core-api's `intake/PiQuestionSets.kt` (version 2): every key in order, with its type, required flag, and
 // limits.
@@ -49,30 +49,6 @@ const CORE_API_V2 = {
 	],
 };
 
-function describeQuestion(question: Question): string[] {
-	const required = 'required' in question && question.required ? ' required' : '';
-	switch (question.type) {
-		case 'text': {
-			const min = question.minLength ? ` min=${question.minLength}` : '';
-			return [`text ${question.key}${required}${min} max=${question.maxLength}`];
-		}
-		case 'choice':
-			return [`choice ${question.key}${required} ${question.options.map((o) => o.value).join('|')}`];
-		case 'choiceSet':
-			return question.items.map((item) => `choice ${item.key} ${question.options.map((o) => o.value).join('|')}`);
-		case 'textList':
-			return [`list ${question.key} max=${question.maxLength}`];
-		case 'group': {
-			const inner = question.questions.flatMap(describeQuestion).join(', ');
-			return [`group ${question.key}${required} items=${question.minItems}..${question.maxItems} [${inner}]`];
-		}
-	}
-}
-
-function describeSet(questionSet: QuestionSet): string[] {
-	return questionSet.sections.flatMap((section) => section.questions).flatMap(describeQuestion);
-}
-
 describe('PI question set v2', () => {
 	it.each(Object.entries(CORE_API_V2))(
 		'%s has exactly core-api’s keys, order, types, and limits',
@@ -80,7 +56,7 @@ describe('PI question set v2', () => {
 			const questionSet = piQuestionSetsV2[matterType as keyof typeof CORE_API_V2];
 
 			expect(questionSet.version).toBe('2');
-			expect(describeSet(questionSet)).toEqual(expected);
+			expect(describeQuestionSet(questionSet)).toEqual(expected);
 		},
 	);
 });

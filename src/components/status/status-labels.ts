@@ -37,7 +37,7 @@ export const statusBadges = {
 	scan: {
 		pending: { label: 'Scanning', tone: 'neutral' },
 		clean: { label: 'Clean', tone: 'success' },
-		infected: { label: 'Infected', tone: 'danger' },
+		infected: { label: 'Blocked', tone: 'danger' },
 		failed: { label: 'Scan failed', tone: 'danger' },
 	} satisfies Record<Schemas['AttachmentSummary']['scanStatus'], BadgeStyle>,
 	draft: {
@@ -54,6 +54,21 @@ export const recheckNeededBadge: BadgeStyle = { label: 'Re-check needed', tone: 
 export const matterTypeLabels: Record<Schemas['SubmissionDetail']['matterType'], string> = {
 	pi_motor_vehicle: 'Motor vehicle collision',
 	pi_slip_and_fall: 'Slip and fall',
+};
+
+/** The form's attachment areas. Files uploaded before categories (PRI-54) have none and show as "Other". */
+export const attachmentCategoryLabels: Record<NonNullable<Schemas['AttachmentSummary']['category']>, string> = {
+	police_report: 'Police report',
+	medical: 'Medical',
+	income: 'Income',
+	photos: 'Photos',
+};
+
+/** Conflict match resolutions, as a lawyer chooses them (PRI-46). */
+export const resolutionLabels: Record<NonNullable<Schemas['ConflictMatchSummary']['resolution']>, string> = {
+	'no-conflict': 'No conflict',
+	consent: 'Consent obtained',
+	decline: 'Decline',
 };
 
 /** Match risk is styled on its own (MatchRiskBadge) so an exact match never looks like a possible one. */
