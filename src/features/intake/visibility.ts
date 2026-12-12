@@ -1,4 +1,4 @@
-import type { Question, Section } from '@/question-sets/question-set';
+import type { AttachmentArea, AttachmentCategory, Question, QuestionSet, Section } from '@/question-sets/question-set';
 
 import type { Answers } from './form-values';
 
@@ -18,4 +18,20 @@ export function isShown(question: Question, answers: Answers): boolean {
 
 export function shownQuestions(section: Section, answers: Answers): Question[] {
 	return section.questions.filter((question) => isShown(question, answers));
+}
+
+/** Whether a shown question's attachment area shows: always, or once its answer is the area's `when`. */
+export function isAreaShown(area: AttachmentArea, answer: unknown): boolean {
+	return area.when === undefined || answer === area.when;
+}
+
+/** The attachment areas showing anywhere in the question set: only their files are kept and sent. */
+export function shownAttachmentCategories(questionSet: QuestionSet, answers: Answers): AttachmentCategory[] {
+	return questionSet.sections
+		.flatMap((section) => shownQuestions(section, answers))
+		.flatMap((question) =>
+			'attachments' in question && question.attachments && isAreaShown(question.attachments, answers[question.key])
+				? [question.attachments.category]
+				: [],
+		);
 }

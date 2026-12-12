@@ -1,5 +1,5 @@
 import { currentQuestionSets } from '@/question-sets/current';
-import type { MatterType, Section } from '@/question-sets/question-set';
+import type { AttachmentCategory, MatterType, Section } from '@/question-sets/question-set';
 
 import { answerKeys, type FieldName } from './form-values';
 
@@ -40,4 +40,15 @@ export function stepIndexOf(steps: readonly IntakeStep[], field: FieldName): num
 				return false;
 		}
 	});
+}
+
+/** The step with an attachment area, e.g. `police_report` → "About the collision". */
+export function stepIndexOfArea(steps: readonly IntakeStep[], category: AttachmentCategory): number {
+	return steps.findIndex(
+		(step) =>
+			step.kind === 'section' &&
+			step.section.questions.some(
+				(question) => 'attachments' in question && question.attachments?.category === category,
+			),
+	);
 }

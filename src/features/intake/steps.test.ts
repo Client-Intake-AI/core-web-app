@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fieldName } from './form-values';
-import { intakeSteps, stepIndexOf } from './steps';
+import { intakeSteps, stepIndexOf, stepIndexOfArea } from './steps';
 
 describe('intakeSteps', () => {
 	it('goes from the matter type straight to its own section, with no "What happened" or "Documents" step', () => {
@@ -38,5 +38,16 @@ describe('stepIndexOf', () => {
 		['answers.pi_motor_vehicle.opposingParties.1', 4],
 	])('finds the step that asks %s', (field, index) => {
 		expect(stepIndexOf(steps, fieldName(field))).toBe(index);
+	});
+});
+
+describe('stepIndexOfArea', () => {
+	it.each([
+		['pi_motor_vehicle', 'police_report', 2],
+		['pi_motor_vehicle', 'medical', 3],
+		['pi_slip_and_fall', 'photos', 2],
+		['pi_slip_and_fall', 'income', 3],
+	] as const)('finds the %s step with the %s area', (matterType, category, index) => {
+		expect(stepIndexOfArea(intakeSteps(matterType), category)).toBe(index);
 	});
 });

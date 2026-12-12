@@ -13,36 +13,62 @@ type IdParams = { id: string };
 const url = (path: string) => `${env.NEXT_PUBLIC_API_BASE_URL}${path}`;
 const now = () => new Date().toISOString();
 
+/** Where the mock signed upload URLs point: a synthetic bucket, answered by the handler below. */
+export const STORAGE_URL = 'https://storage.example.test/attachments';
+
+const STORAGE_CORS = { 'Access-Control-Allow-Origin': '*' };
+
+// Like core-api, the public writes check the CAPTCHA token first.
+const captchaRequired = () =>
+	HttpResponse.json<Schemas['ErrorResponse']>(
+		{ error: { code: 'CAPTCHA_REQUIRED', message: 'A CAPTCHA token is required' } },
+		{ status: 422 },
+	);
+
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export const handlers = [
 	// Public intake
-	http.post<never, Schemas['AttachmentUploadRequest'], Schemas['AttachmentUploadResponse']>(
+	http.post<never, Schemas['AttachmentUploadRequest'], Schemas['AttachmentUploadResponse'] | Schemas['ErrorResponse']>(
 		url('/public/attachments'),
 		async ({ request }) => {
+			if (!request.headers.get('X-Captcha-Token')) return captchaRequired();
 			const body = await request.json();
+			const attachmentId = crypto.randomUUID();
 			return HttpResponse.json(
 				{
-					attachmentId: crypto.randomUUID(),
-					uploadUrl: 'https://storage.example.test/attachments/upload',
+					attachmentId,
+					uploadUrl: `${STORAGE_URL}/${attachmentId}?signature=synthetic`,
 					uploadMethod: 'PUT',
 					uploadHeaders: { 'Content-Type': body.mimeType, 'Content-Length': String(body.size) },
-					expiresAt: now(),
+					expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
 				},
 				{ status: 201 },
 			);
 		},
 	),
+	// The bucket's signed upload URL (not core-api): takes the file and keeps nothing. Like the real bucket, it allows
+	// a CORS `PUT` from the site (the browser checks first, since the upload sends `Content-Type`).
+	http.options(
+		`${STORAGE_URL}/:key`,
+		() =>
+			new HttpResponse(null, {
+				status: 204,
+				headers: {
+					...STORAGE_CORS,
+					'Access-Control-Allow-Methods': 'PUT',
+					'Access-Control-Allow-Headers': 'Content-Type',
+				},
+			}),
+	),
+	http.put(`${STORAGE_URL}/:key`, () => new HttpResponse(null, { status: 200, headers: STORAGE_CORS })),
 	http.post<never, Schemas['IntakeRequest'], Schemas['IntakeResponse'] | Schemas['ErrorResponse']>(
 		url('/public/intake'),
 		({ request }) =>
 			request.headers.get('X-Captcha-Token')
 				? HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 })
-				: HttpResponse.json(
-						{ error: { code: 'CAPTCHA_REQUIRED', message: 'A CAPTCHA token is required' } },
-						{ status: 422 },
-					),
+				: captchaRequired(),
 	),
 
 	// Auth and users

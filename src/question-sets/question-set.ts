@@ -19,7 +19,7 @@ export type ShowWhen =
 	/** Another question's free-text answer mentions none of these words (whole words, any case, plural allowed). */
 	| { readonly key: string; readonly mentionsNone: readonly string[] };
 
-/** An attachment area under a question: always, or only once the answer is `when`. Uploads arrive with PRI-41. */
+/** An attachment area under a question: always, or only once the answer is `when`. Its uploads send `category`. */
 export interface AttachmentArea {
 	readonly category: AttachmentCategory;
 	readonly label: string;
