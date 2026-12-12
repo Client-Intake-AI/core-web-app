@@ -50,6 +50,12 @@ export const statusBadges = {
 
 export const recheckNeededBadge: BadgeStyle = { label: 'Re-check needed', tone: 'warning' };
 
+/** Matter types as the firm portal names them (the public form asks with its own wording). */
+export const matterTypeLabels: Record<Schemas['SubmissionDetail']['matterType'], string> = {
+	pi_motor_vehicle: 'Motor vehicle collision',
+	pi_slip_and_fall: 'Slip and fall',
+};
+
 /** Match risk is styled on its own (MatchRiskBadge) so an exact match never looks like a possible one. */
 export const matchRiskLabels: Record<Schemas['ConflictMatchSummary']['risk'], string> = {
 	exact: 'Exact match',

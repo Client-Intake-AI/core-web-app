@@ -76,9 +76,14 @@ export const handlers = [
 	http.get<never, never, Schemas['FirmUserPage']>(url('/users'), () => HttpResponse.json({ items: users })),
 
 	// Submissions
-	http.get<never, never, Schemas['SubmissionPage']>(url('/submissions'), () =>
-		HttpResponse.json({ items: submissionSummaries }),
-	),
+	// Applies the queue's filters (combinable, like core-api) to the fixtures; one page.
+	http.get<never, never, Schemas['SubmissionPage']>(url('/submissions'), ({ request }) => {
+		const query = new URL(request.url).searchParams;
+		const filters = (['status', 'conflictStatus', 'assignedTo', 'matterType'] as const).filter((key) => query.has(key));
+		return HttpResponse.json({
+			items: submissionSummaries.filter((item) => filters.every((key) => item[key] === query.get(key))),
+		});
+	}),
 	http.get<IdParams, never, Schemas['SubmissionDetail']>(url('/submissions/:id'), ({ params }) =>
 		HttpResponse.json({ ...submission, id: params.id, reference: params.id }),
 	),

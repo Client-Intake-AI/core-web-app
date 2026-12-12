@@ -129,7 +129,42 @@ export const submission: Schemas['SubmissionDetail'] = {
 	drafts: [draftSummary],
 };
 
+// Newest first, like core-api.
 export const submissionSummaries: Schemas['SubmissionSummary'][] = [
+	{
+		id: '00000000-0000-4000-8000-000000000204',
+		reference: '00000000-0000-4000-8000-000000000204',
+		clientName: 'Casey Fictional',
+		matterType: 'pi_motor_vehicle',
+		status: 'new',
+		conflictStatus: 'failed',
+		recheckNeeded: false,
+		createdAt: '2026-04-04T16:45:00Z',
+	},
+	{
+		id: '00000000-0000-4000-8000-000000000203',
+		reference: '00000000-0000-4000-8000-000000000203',
+		clientName: 'Riley Placeholder',
+		matterType: 'pi_slip_and_fall',
+		status: 'triage',
+		conflictStatus: 'clear',
+		conflictCheckedAt: '2026-04-03T12:01:00Z',
+		recheckNeeded: true,
+		assignedTo: staff.id,
+		assigneeName: staff.name,
+		createdAt: '2026-04-03T12:00:00Z',
+	},
+	{
+		id: '00000000-0000-4000-8000-000000000202',
+		reference: '00000000-0000-4000-8000-000000000202',
+		clientName: 'Morgan Sample',
+		matterType: 'pi_motor_vehicle',
+		status: 'new',
+		conflictStatus: 'clear',
+		conflictCheckedAt: '2026-04-01T08:31:00Z',
+		recheckNeeded: false,
+		createdAt: '2026-04-01T08:30:00Z',
+	},
 	{
 		id: submission.id,
 		reference: submission.reference,
@@ -142,17 +177,6 @@ export const submissionSummaries: Schemas['SubmissionSummary'][] = [
 		assignedTo: lawyer.id,
 		assigneeName: lawyer.name,
 		createdAt: submission.createdAt,
-	},
-	{
-		id: '00000000-0000-4000-8000-000000000202',
-		reference: '00000000-0000-4000-8000-000000000202',
-		clientName: 'Morgan Sample',
-		matterType: 'pi_motor_vehicle',
-		status: 'new',
-		conflictStatus: 'clear',
-		conflictCheckedAt: '2026-04-01T08:31:00Z',
-		recheckNeeded: false,
-		createdAt: '2026-04-01T08:30:00Z',
 	},
 ];
 
