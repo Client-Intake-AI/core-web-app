@@ -6,10 +6,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { env } from '@/lib/env';
+import { LOGIN_PATH, loginPathReturningTo } from '@/lib/login-redirect';
 
 import { createQueryClient } from './query-client';
-
-const LOGIN_PATH = '/firm/login';
 
 // Loaded only when mocking is on, and only in the browser: msw/browser has no server build.
 const MockGate = dynamic(() => import('./mocks/mock-gate').then((module) => module.MockGate), { ssr: false });
@@ -23,11 +22,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
 	const router = useRouter();
 	const pathname = usePathname();
 	const [queryClient] = useState(() =>
-		// Sign-in (PRI-36) also signs out of Firebase here.
+		// The sign-in page signs out of Firebase when it opens (`LoginForm`).
 		createQueryClient(() => {
 			const { pathname, search } = window.location;
 			if (pathname === LOGIN_PATH) return;
-			router.replace(`${LOGIN_PATH}?next=${encodeURIComponent(pathname + search)}`);
+			router.replace(loginPathReturningTo(pathname + search));
 		}),
 	);
 

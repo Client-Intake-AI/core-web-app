@@ -9,7 +9,7 @@ const required = {
 	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
 	NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'example',
 };
-const valid = { ...required, NEXT_PUBLIC_API_MOCKING: 'off' };
+const valid = { ...required, NEXT_PUBLIC_API_MOCKING: 'off', NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: undefined };
 
 describe('parseEnv', () => {
 	it('returns the configured values', () => {
@@ -18,6 +18,22 @@ describe('parseEnv', () => {
 
 	it('turns API mocking off when it is not set', () => {
 		expect(parseEnv({ ...valid, NEXT_PUBLIC_API_MOCKING: undefined }).NEXT_PUBLIC_API_MOCKING).toBe('off');
+	});
+
+	it('uses the Firebase Auth emulator only when its URL is set', () => {
+		const emulator = 'http://localhost:9099';
+		expect(parseEnv({ ...valid, NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: emulator })).toMatchObject({
+			NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: emulator,
+		});
+		expect(
+			parseEnv({ ...valid, NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: '' }).NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL,
+		).toBe(undefined);
+	});
+
+	it('fails when the Firebase Auth emulator URL is not a URL', () => {
+		expect(() => parseEnv({ ...valid, NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: 'localhost:9099' })).toThrow(
+			'NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL',
+		);
 	});
 
 	it('fails when API mocking is neither on nor off', () => {

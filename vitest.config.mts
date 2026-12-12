@@ -18,6 +18,7 @@ export default defineConfig({
 			NEXT_PUBLIC_FIREBASE_API_KEY: 'demo-api-key',
 			NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'localhost',
 			NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'demo-core-api',
+			NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: '',
 		},
 	},
 });

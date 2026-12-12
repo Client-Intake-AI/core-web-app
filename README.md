@@ -38,14 +38,15 @@ For a local backend, run core-api with its `docker compose` setup and set its `C
 
 All are `NEXT_PUBLIC_*`: they are built into the browser bundle, so none may be a secret. `src/lib/env.ts` validates them; the build fails when one is missing.
 
-| Variable                           | Purpose                                                                                   |
-| ---------------------------------- | ----------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`         | core-api base URL, no trailing slash                                                      |
-| `NEXT_PUBLIC_API_MOCKING`          | `on` answers core-api calls with the MSW mocks in the browser (local only; default `off`) |
-| `NEXT_PUBLIC_CAPTCHA_SITE_KEY`     | CAPTCHA site key                                                                          |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`     | Firebase web config                                                                       |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Firebase web config                                                                       |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`  | Firebase web config                                                                       |
+| Variable                                 | Purpose                                                                                   |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_BASE_URL`               | core-api base URL, no trailing slash                                                      |
+| `NEXT_PUBLIC_API_MOCKING`                | `on` answers core-api calls with the MSW mocks in the browser (local only; default `off`) |
+| `NEXT_PUBLIC_CAPTCHA_SITE_KEY`           | CAPTCHA site key                                                                          |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`           | Firebase web config                                                                       |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`       | Firebase web config                                                                       |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`        | Firebase web config                                                                       |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL` | Local only: the Firebase Auth emulator (core-api's docker compose). Leave unset on Vercel |
 
 ## Deployment (Vercel)
 

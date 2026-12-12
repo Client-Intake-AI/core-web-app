@@ -21,7 +21,7 @@ type FirmShellProps = {
 	onSignOut?: () => void;
 };
 
-// The session check (redirect to /firm/login when signed out) and the user are wired up with sign-in (PRI-36).
+// `SessionGate` (src/auth) checks the session and passes the user.
 export function FirmShell({ children, user, onSignOut }: FirmShellProps) {
 	const pathname = usePathname();
 
