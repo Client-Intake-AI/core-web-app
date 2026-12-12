@@ -86,3 +86,21 @@ export const declineReasonLabels: Record<Schemas['DeclineRequest']['reasonCode']
 	duplicate_submission: 'Duplicate submission',
 	other: 'Other',
 };
+
+/** Conflict list columns (LLD §8.5), as the firm names them. */
+export const relationshipLabels: Record<Schemas['ConflictRecordView']['relationship'], string> = {
+	current_client: 'Current client',
+	former_client: 'Former client',
+	adverse_party: 'Adverse party',
+	related_party: 'Related party',
+};
+
+export const entityTypeLabels: Record<NonNullable<Schemas['ConflictRecordView']['entityType']>, string> = {
+	individual: 'Individual',
+	organization: 'Organization',
+};
+
+export const matterStatusLabels: Record<NonNullable<Schemas['ConflictRecordView']['matterStatus']>, string> = {
+	open: 'Open',
+	closed: 'Closed',
+};

@@ -20,7 +20,7 @@ export function fieldAria(id: string, { hint, error }: { hint?: string; error?: 
 }
 
 /**
- * A question's label, hint, input, and inline error. Required questions get a `*` marker; optional ones get no
+ * A form field's label, hint, input, and inline error. Required questions get a `*` marker; optional ones get no
  * marker at all (no "(optional)", PRI-38).
  */
 export function Field({ id, label, hint, required, error, labelledBy, children }: FieldProps) {

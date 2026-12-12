@@ -4,7 +4,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import type { Choice } from '@/question-sets/question-set';
 
-import { Field, fieldAria } from './field';
+import { Field, fieldAria } from '@/components/form/field';
 import type { FieldName, IntakeFormValues } from './form-values';
 
 interface ChoiceFieldProps {

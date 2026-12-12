@@ -184,9 +184,20 @@ export const handlers = [
 	),
 
 	// Conflict list
-	http.get<never, never, Schemas['ConflictRecordPage']>(url('/conflicts'), () =>
-		HttpResponse.json({ items: conflictRecords }),
-	),
+	// Applies the search, filters, and "show deleted" (like core-api, without accent or suffix folding); one page.
+	http.get<never, never, Schemas['ConflictRecordPage']>(url('/conflicts'), ({ request }) => {
+		const query = new URL(request.url).searchParams;
+		const q = query.get('q')?.toLowerCase();
+		const filters = (['relationship', 'matterStatus'] as const).filter((key) => query.has(key));
+		return HttpResponse.json({
+			items: conflictRecords.filter(
+				(record) =>
+					(query.get('includeDeleted') === 'true' || !record.deletedAt) &&
+					(!q || [record.name, ...record.aliases].some((name) => name.toLowerCase().includes(q))) &&
+					filters.every((key) => record[key] === query.get(key)),
+			),
+		});
+	}),
 	http.post<never, Schemas['ConflictRecordRequest'], Schemas['ConflictRecordView']>(
 		url('/conflicts'),
 		async ({ request }) => {

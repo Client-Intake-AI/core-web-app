@@ -55,6 +55,20 @@ export const conflictRecords: Schemas['ConflictRecordView'][] = [
 		createdAt: '2026-02-02T09:30:00Z',
 		updatedAt: '2026-02-02T09:30:00Z',
 	},
+	{
+		id: '00000000-0000-4000-8000-000000000303',
+		name: 'Riley Placeholder',
+		entityType: 'individual',
+		relationship: 'former_client',
+		fileNumber: 'EX-2025-002',
+		matterStatus: 'closed',
+		aliases: [],
+		createdBy: lawyer.id,
+		createdAt: '2025-06-01T12:00:00Z',
+		updatedBy: lawyer.id,
+		updatedAt: '2026-03-01T10:00:00Z',
+		deletedAt: '2026-03-01T10:00:00Z',
+	},
 ];
 
 const draftId = '00000000-0000-4000-8000-000000000401';
