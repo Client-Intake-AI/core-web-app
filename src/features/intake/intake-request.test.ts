@@ -1,33 +1,40 @@
 import { describe, expect, it } from 'vitest';
 
+import { initialFormValues, type IntakeFormValues } from './form-values';
 import { toIntakeRequest } from './intake-request';
+
+const values = {
+	...initialFormValues(),
+	fullName: ' Test Client ',
+	email: ' client@example.com ',
+	matterType: 'pi_slip_and_fall',
+} satisfies IntakeFormValues;
 
 describe('toIntakeRequest', () => {
 	it('always sends disclaimerAcknowledged: true', () => {
-		const request = toIntakeRequest({
-			fullName: 'Test Client',
-			email: 'client@example.com',
-			matterType: 'pi_slip_and_fall',
-			answers: {},
-		});
+		expect(toIntakeRequest(values).disclaimerAcknowledged).toBe(true);
+	});
 
-		expect(request).toEqual({
+	it('trims the contact details and leaves out a blank phone number', () => {
+		expect(toIntakeRequest({ ...values, phone: '  ' })).toEqual({
 			fullName: 'Test Client',
 			email: 'client@example.com',
 			matterType: 'pi_slip_and_fall',
 			answers: {},
 			disclaimerAcknowledged: true,
 		});
+		expect(toIntakeRequest({ ...values, phone: ' 416-555-0100 ' }).phone).toBe('416-555-0100');
 	});
 
-	it('overrides an acknowledgement smuggled in past the type', () => {
-		const fields = {
-			fullName: 'Test Client',
-			email: 'client@example.com',
-			matterType: 'pi_motor_vehicle',
-			answers: {},
-		};
+	it("sends the chosen matter type's answers only", () => {
+		const request = toIntakeRequest({
+			...values,
+			answers: {
+				pi_motor_vehicle: { narrative: 'A collision answer that must not be sent.' },
+				pi_slip_and_fall: { location: 'Store entrance' },
+			},
+		});
 
-		expect(toIntakeRequest({ ...fields, disclaimerAcknowledged: false } as never).disclaimerAcknowledged).toBe(true);
+		expect(request.answers).toEqual({ location: 'Store entrance' });
 	});
 });

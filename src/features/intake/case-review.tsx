@@ -2,11 +2,28 @@
 
 import { useState } from 'react';
 
-import { DisclaimerStep } from './disclaimer-step';
+import { api, unwrap } from '@/api/client';
 
-/** The public "Get a Case Review" flow. The intake form starts only after the disclaimer is acknowledged. */
+import { DisclaimerStep } from './disclaimer-step';
+import { IntakeConfirmation } from './intake-confirmation';
+import { IntakeForm } from './intake-form';
+import type { IntakeRequest } from './intake-request';
+
+type Stage = 'disclaimer' | 'form' | 'submitted';
+
+/**
+ * The public "Get a Case Review" flow: disclaimer → form → confirmation. The form starts only after the disclaimer is
+ * acknowledged. The CAPTCHA token and the specific submit errors (429, 503) arrive with PRI-40.
+ */
 export function CaseReview() {
-	const [acknowledged, setAcknowledged] = useState(false);
+	const [stage, setStage] = useState<Stage>('disclaimer');
+
+	async function submit(request: IntakeRequest) {
+		await unwrap(api.POST('/public/intake', { body: request }));
+		setStage('submitted');
+	}
+
+	if (stage === 'submitted') return <IntakeConfirmation />;
 
 	return (
 		<section className="flex max-w-2xl flex-col gap-6">
@@ -16,12 +33,7 @@ export function CaseReview() {
 					Tell us about what happened and a lawyer will review it. It only takes a few minutes.
 				</p>
 			</header>
-			{acknowledged ? (
-				// The intake form (PRI-38) goes here. It sends its body through `toIntakeRequest`.
-				<p>Intake form goes here (PRI-38).</p>
-			) : (
-				<DisclaimerStep onAcknowledge={() => setAcknowledged(true)} />
-			)}
+			{stage === 'form' ? <IntakeForm onSubmit={submit} /> : <DisclaimerStep onAcknowledge={() => setStage('form')} />}
 		</section>
 	);
 }

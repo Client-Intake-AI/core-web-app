@@ -1,0 +1,212 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ApiError } from '@/api/errors';
+
+import { IntakeForm } from './intake-form';
+import type { IntakeRequest } from './intake-request';
+
+const NARRATIVE = 'A pickup truck crossed into my lane and hit the side of my car.';
+
+function setup() {
+	const user = userEvent.setup();
+	const onSubmit = vi.fn<(request: IntakeRequest) => Promise<void>>().mockResolvedValue(undefined);
+	render(<IntakeForm onSubmit={onSubmit} />);
+	return { user, onSubmit };
+}
+
+const textbox = (name: string) => screen.getByRole('textbox', { name });
+const heading = (name: string) => screen.getByRole('heading', { level: 2, name });
+const area = (name: string) => screen.queryByRole('group', { name });
+
+async function choose(user: UserEvent, question: string, option: string) {
+	await user.click(within(screen.getByRole('radiogroup', { name: question })).getByRole('radio', { name: option }));
+}
+
+async function next(user: UserEvent) {
+	await user.click(screen.getByRole('button', { name: 'Next' }));
+}
+
+async function startMatter(user: UserEvent, matterType: 'A motor vehicle collision' | 'A slip and fall') {
+	await user.type(textbox('Your full name'), 'Test Client');
+	await user.type(textbox('Email address'), 'client@example.com');
+	await next(user);
+	await choose(user, 'Kind of incident', matterType);
+	await next(user);
+}
+
+async function fillCollisionSection(user: UserEvent, narrative = NARRATIVE) {
+	await user.type(textbox('When did this happen?'), 'Around March 2026');
+	await user.type(textbox("The driver's name"), 'Test Client');
+	await user.type(textbox('What happened?'), narrative);
+}
+
+describe('IntakeForm', () => {
+	it('goes from contact details straight to the collision section, without verifying the contact details', async () => {
+		const { user } = setup();
+
+		await user.type(textbox('Your full name'), 'Test Client');
+		await user.type(textbox('Email address'), 'client@example.com');
+		await next(user);
+		expect(heading('What kind of incident was it?')).toHaveFocus();
+
+		await choose(user, 'Kind of incident', 'A motor vehicle collision');
+		await next(user);
+		expect(heading('About the collision')).toBeInTheDocument();
+		expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
+	});
+
+	it('goes from the matter type straight to the fall section', async () => {
+		const { user } = setup();
+
+		await startMatter(user, 'A slip and fall');
+
+		expect(heading('About the fall')).toBeInTheDocument();
+		expect(screen.getByText('Step 3 of 5')).toBeInTheDocument();
+	});
+
+	it('shows inline errors and stays on the step until required questions are answered', async () => {
+		const { user } = setup();
+
+		await user.type(textbox('Email address'), 'not-an-email');
+		await next(user);
+
+		expect(heading('Your contact details')).toBeInTheDocument();
+		expect(textbox('Your full name')).toHaveAccessibleDescription('Enter your full name');
+		expect(textbox('Your full name')).toHaveAttribute('aria-invalid', 'true');
+		expect(textbox('Email address')).toHaveAccessibleDescription('Enter a valid email address, like name@example.com');
+	});
+
+	it('marks required questions with * and never shows "(optional)"', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+
+		expect(textbox('When did this happen?')).toHaveAttribute('aria-required', 'true');
+		expect(textbox('Where was the impact for both vehicles, roughly?')).not.toHaveAttribute('aria-required');
+		expect(document.body).not.toHaveTextContent(/optional/i);
+
+		await fillCollisionSection(user);
+		await next(user);
+		expect(document.body).not.toHaveTextContent(/optional/i);
+	});
+
+	it('shows the traffic-light question only while "What happened?" mentions no lights or signs, and drops its answer', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+		const trafficQuestion = 'Were there traffic lights or signs? What did they show?';
+
+		await user.type(textbox('What happened?'), NARRATIVE);
+		await user.type(textbox(trafficQuestion), 'No lights there');
+
+		await user.type(textbox('What happened?'), ' The light was green for me.');
+		expect(screen.queryByRole('textbox', { name: trafficQuestion })).not.toBeInTheDocument();
+
+		await user.clear(textbox('What happened?'));
+		await user.type(textbox('What happened?'), NARRATIVE);
+		expect(textbox(trafficQuestion)).toHaveValue('');
+	});
+
+	it('shows the police report area only after "yes"', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+		const question = 'Was a police report filed? If so, attach it here';
+
+		expect(area('The police report')).not.toBeInTheDocument();
+		await choose(user, question, 'Yes');
+		expect(area('The police report')).toBeInTheDocument();
+		await choose(user, question, 'Not sure');
+		expect(area('The police report')).not.toBeInTheDocument();
+	});
+
+	it('shows the owner questions and the photo area only after "yes"', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A slip and fall');
+		const owner = () => screen.queryByRole('textbox', { name: "The owner's name" });
+
+		expect(owner()).not.toBeInTheDocument();
+		expect(screen.queryByRole('textbox', { name: 'Their contact details' })).not.toBeInTheDocument();
+		await choose(user, 'Do you have the information of the owner of the property?', 'Yes');
+		expect(owner()).toBeInTheDocument();
+		expect(textbox('Their contact details')).toBeInTheDocument();
+
+		expect(area('Photos or video')).not.toBeInTheDocument();
+		await choose(user, 'Are there any photos or video of the area or your fall?', 'Yes');
+		expect(area('Photos or video')).toBeInTheDocument();
+	});
+
+	it('keeps answers when moving back and forth between steps', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+		await fillCollisionSection(user);
+
+		await user.click(screen.getByRole('button', { name: 'Back' }));
+		await user.click(screen.getByRole('button', { name: 'Back' }));
+		expect(textbox('Your full name')).toHaveValue('Test Client');
+		await next(user);
+		await next(user);
+
+		expect(textbox('What happened?')).toHaveValue(NARRATIVE);
+	});
+
+	it('reviews every answer, then sends the v2 collision answers with both names as opposingParties', async () => {
+		const { user, onSubmit } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+		await fillCollisionSection(user);
+		await choose(user, 'Were you in this vehicle?', 'Yes');
+		await next(user);
+		await user.type(textbox('How would you best describe your injuries?'), 'Whiplash');
+		await choose(user, 'Signed any documents about this', 'No');
+		await next(user);
+		await user.type(textbox("The other driver's name"), 'Sam Driver');
+		await user.type(textbox("The vehicle owner's name, if different"), 'Owner Co');
+		await next(user);
+
+		expect(heading('Review your answers')).toBeInTheDocument();
+		expect(screen.getByText('Sam Driver')).toBeInTheDocument();
+		expect(screen.getByText(NARRATIVE)).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+		expect(onSubmit).toHaveBeenCalledWith({
+			fullName: 'Test Client',
+			email: 'client@example.com',
+			matterType: 'pi_motor_vehicle',
+			answers: {
+				occurredOn: 'Around March 2026',
+				vehicles: [{ clientInVehicle: 'yes', driver: 'Test Client' }],
+				narrative: NARRATIVE,
+				injuries: 'Whiplash',
+				signedDocuments: 'no',
+				opposingParties: ['Sam Driver', 'Owner Co'],
+			},
+			disclaimerAcknowledged: true,
+		});
+	});
+
+	it('shows a server field error such as answers.vehicles[0].driver on that field, on its step', async () => {
+		const { user, onSubmit } = setup();
+		onSubmit.mockRejectedValue(
+			new ApiError({
+				status: 422,
+				code: 'VALIDATION_FAILED',
+				message: 'Validation failed',
+				fields: [{ field: 'answers.vehicles[0].driver', message: 'must be at most 200 characters' }],
+			}),
+		);
+		await startMatter(user, 'A slip and fall');
+		await user.click(screen.getByRole('button', { name: 'Back' }));
+		await choose(user, 'Kind of incident', 'A motor vehicle collision');
+		await next(user);
+		await fillCollisionSection(user);
+		await next(user);
+		await user.type(textbox('How would you best describe your injuries?'), 'Whiplash');
+		await next(user);
+		await next(user);
+		await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+		expect(heading('About the collision')).toBeInTheDocument();
+		expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
+		expect(textbox("The driver's name")).toHaveAttribute('aria-invalid', 'true');
+		expect(textbox("The driver's name")).toHaveAccessibleDescription('Must be at most 200 characters');
+	});
+});

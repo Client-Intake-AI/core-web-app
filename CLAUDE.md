@@ -9,7 +9,7 @@ All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browse
 - Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
 - Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
 
-**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. PRI-37 added the case-review page's disclaimer gate, the confirmation screen, and `toIntakeRequest` (see Public intake). The other feature folders are empty until their tickets. Playwright arrives with PRI-51.
+**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. PRI-37 added the case-review page's disclaimer gate and the confirmation screen. PRI-38 added question set v2 (`src/question-sets/`) and the multi-step intake form, which sends `POST /public/intake` without a CAPTCHA token until PRI-40 (see Public intake). The other feature folders are empty until their tickets. Playwright arrives with PRI-51.
 
 ## Stack
 
@@ -83,7 +83,7 @@ src/
     status/         status badges, match risk badge, DRAFT label, human labels (statuses, decline reasons)
     feedback/       error banner
   content/          counsel-owned text
-  question-sets/    PI question sets by version
+  question-sets/    PI question sets by version (config only: `question-set.ts` types, `pi-v2.ts`, `current.ts`)
   lib/              env.ts, login-redirect.ts (`LOGIN_PATH`, `next` handling), and small shared helpers
 openapi/core-api.yml   vendored copy of core-api's spec
 tests/e2e/             Playwright
@@ -165,14 +165,17 @@ Checked against core-api `main` on 2026-12-11.
 ## Public intake
 
 - The form asks question set **version 2** (core-api `intake/PiQuestionSets.kt`). `src/question-sets/` mirrors it exactly: keys, required flags, limits, and choice values. core-api refuses unknown keys, so send only the chosen matter type's keys and only questions that are showing. Drop answers (and files) of questions that get hidden.
-- Keep every version core-api has published (v1 and v2). The submission detail page labels stored answers with the version in `answersSchemaVersion`.
-- When core-api adds a question-set version, add it here as a new file and make it current. Never change an existing version.
+- Keep every version core-api has published. The submission detail page labels stored answers with the version in `answersSchemaVersion`: v2 is `pi-v2.ts`; v1 isn't here yet (PRI-44 adds `pi-v1.ts` from core-api's `*_V1` lists when it labels stored answers).
+- When core-api adds a question-set version, add it as a new file, point `currentQuestionSets` (`current.ts`) at it, and copy its keys into a test like `pi-v2.test.ts`. Never change an existing version: `pi-v2.test.ts` pins v2 to core-api's keys, order, types, and limits.
+- **Question config (PRI-38).** A question set is `sections` of `questions` (`question-set.ts`): `text` (`short` for one line; `minLength`, `maxLength`), `choice`, `choiceSet` (several choice keys under one heading), `textList` (one input per label, sent as one list), `group` (repeating, e.g. `vehicles`). Labels, hints, sections, `showWhen` rules (`equals`, or `mentionsNone` words for the traffic-light question), and `attachments` areas live there too: adding or rewording a question means editing config only. The form never hard-codes a question key.
+- **Form (`features/intake/`).** `IntakeForm` (React Hook Form) holds `IntakeFormValues` (`form-values.ts`), with answers kept per matter type (`answers.pi_motor_vehicle.narrative`); build field names with `fieldName(...)`. Steps (`steps.ts`): contact → matter type → the type's sections → review. Each step is validated on its own by a Zod schema built from config (`form-schema.ts`), with core-api's limits; hidden questions are never validated. `visibility.ts` decides what shows; `SectionStep` clears a question's answer when it is hidden. `toAnswers` (`answers.ts`) builds the sent `answers` from shown questions only, trimmed, without blanks. `server-errors.ts` maps core-api paths (`answers.vehicles[0].driver`) to fields, and `IntakeForm` takes the client to the first step with one.
+- `AttachmentArea` marks where each area's upload control goes (shown per config, e.g. police report on "yes"); PRI-41 replaces its contents and adds `attachmentIds` to `toIntakeRequest`.
 - Omit unanswered optional questions. Blank names in `opposingParties` are refused: drop them.
 - CAPTCHA tokens are single use: a fresh one for each upload and for the intake.
 - Uploads: PDF, JPEG, PNG; ≤20 MB; ≤10 files across all attachment areas; `category` is the area (`police_report`, `medical`, `income`, `photos`). The intake must follow within 24 hours of an upload.
 - The confirmation screen is the client's only receipt (no email). It repeats the disclaimer and shows no AI output.
-- **Disclaimer (PRI-37):** wording in `src/content/disclaimer.ts`; `DisclaimerNotice` renders it. `CaseReview` (`features/intake/case-review.tsx`) shows `DisclaimerStep` first and renders the form only after the checkbox is ticked: the form (PRI-38) replaces the placeholder there, so it never needs its own acknowledgement field.
-- Build the `POST /public/intake` body with `toIntakeRequest(fields)` (`features/intake/intake-request.ts`): it always sets `disclaimerAcknowledged: true`. PRI-40 sends it, then swaps the flow to `<IntakeConfirmation />` on 201. The confirmation takes no props and doesn't show `reference` (open decision below); don't pass it core-api data.
+- **Disclaimer (PRI-37):** wording in `src/content/disclaimer.ts`; `DisclaimerNotice` renders it. `CaseReview` (`features/intake/case-review.tsx`) shows `DisclaimerStep` first and renders `IntakeForm` only after the checkbox is ticked, so the form never needs its own acknowledgement field.
+- `IntakeForm` builds the `POST /public/intake` body with `toIntakeRequest(values)` (`features/intake/intake-request.ts`; it always sets `disclaimerAcknowledged: true`) and hands it to its `onSubmit`, which throws on failure. `CaseReview`'s `onSubmit` sends it and swaps the flow to `<IntakeConfirmation />` on 201; PRI-40 adds the CAPTCHA token there and the 429/503/CAPTCHA messages. The confirmation takes no props and doesn't show `reference` (open decision below); don't pass it core-api data.
 - Don't tell the client they needn't attach documents (the prototype's wording): uploads exist (PRI-41).
 
 ## Firm portal
