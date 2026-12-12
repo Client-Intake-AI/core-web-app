@@ -7,6 +7,8 @@ const envSchema = z.object({
 	NEXT_PUBLIC_API_BASE_URL: z
 		.url({ protocol: /^https?$/ })
 		.refine((url) => !url.endsWith('/'), 'must not end with a slash'),
+	// `on` answers core-api calls in the browser with the mocks in src/api/mocks (local development only).
+	NEXT_PUBLIC_API_MOCKING: z.enum(['on', 'off']).default('off'),
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: z.string().min(1),
 	NEXT_PUBLIC_FIREBASE_API_KEY: z.string().min(1),
 	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: z.string().min(1),
@@ -15,7 +17,7 @@ const envSchema = z.object({
 
 type Env = z.infer<typeof envSchema>;
 
-export function parseEnv(source: Record<keyof Env, string | undefined>): Env {
+export function parseEnv(source: Record<keyof z.input<typeof envSchema>, string | undefined>): Env {
 	const result = envSchema.safeParse(source);
 	if (!result.success) {
 		throw new Error(`Invalid environment variables (see .env.example):\n${z.prettifyError(result.error)}`);
@@ -23,9 +25,9 @@ export function parseEnv(source: Record<keyof Env, string | undefined>): Env {
 	return result.data;
 }
 
-/** @public Read by the API client and Firebase setup (PRI-35, PRI-36). */
 export const env = parseEnv({
 	NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
+	NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING,
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: process.env.NEXT_PUBLIC_CAPTCHA_SITE_KEY,
 	NEXT_PUBLIC_FIREBASE_API_KEY: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
 	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,

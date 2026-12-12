@@ -2,20 +2,29 @@ import { describe, expect, it } from 'vitest';
 
 import { parseEnv } from './env';
 
-const valid = {
+const required = {
 	NEXT_PUBLIC_API_BASE_URL: 'https://api.example.test',
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: 'site-key',
 	NEXT_PUBLIC_FIREBASE_API_KEY: 'web-api-key',
 	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
 	NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'example',
 };
+const valid = { ...required, NEXT_PUBLIC_API_MOCKING: 'off' };
 
 describe('parseEnv', () => {
 	it('returns the configured values', () => {
 		expect(parseEnv(valid)).toEqual(valid);
 	});
 
-	it.each(Object.keys(valid))('fails when %s is missing', (name) => {
+	it('turns API mocking off when it is not set', () => {
+		expect(parseEnv({ ...valid, NEXT_PUBLIC_API_MOCKING: undefined }).NEXT_PUBLIC_API_MOCKING).toBe('off');
+	});
+
+	it('fails when API mocking is neither on nor off', () => {
+		expect(() => parseEnv({ ...valid, NEXT_PUBLIC_API_MOCKING: 'true' })).toThrow('NEXT_PUBLIC_API_MOCKING');
+	});
+
+	it.each(Object.keys(required))('fails when %s is missing', (name) => {
 		expect(() => parseEnv({ ...valid, [name]: undefined })).toThrow(name);
 	});
 
