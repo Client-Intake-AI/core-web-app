@@ -34,7 +34,10 @@ describe('mock handlers', () => {
 		const url = `http://localhost:8080${path.replaceAll(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000000')}`;
 		const body = method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify({});
 
-		const response = await fetch(url, { method, body, headers: { 'Content-Type': 'application/json' } });
+		// The CAPTCHA token is for the public writes, which refuse a request without one, like core-api.
+		const headers = { 'Content-Type': 'application/json', 'X-Captcha-Token': 'test-captcha-pass' };
+
+		const response = await fetch(url, { method, body, headers });
 
 		expect(response.ok).toBe(true);
 	});

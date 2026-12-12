@@ -6,12 +6,15 @@ import { ApiError } from '@/api/errors';
 
 import { IntakeForm } from './intake-form';
 import type { IntakeRequest } from './intake-request';
+import { TEST_CAPTCHA_TOKEN } from './test-captcha';
 
 const NARRATIVE = 'A pickup truck crossed into my lane and hit the side of my car.';
 
 function setup() {
 	const user = userEvent.setup();
-	const onSubmit = vi.fn<(request: IntakeRequest) => Promise<void>>().mockResolvedValue(undefined);
+	const onSubmit = vi
+		.fn<(request: IntakeRequest, captchaToken: string) => Promise<void>>()
+		.mockResolvedValue(undefined);
 	render(<IntakeForm onSubmit={onSubmit} />);
 	return { user, onSubmit };
 }
@@ -34,6 +37,25 @@ async function startMatter(user: UserEvent, matterType: 'A motor vehicle collisi
 	await next(user);
 	await choose(user, 'Kind of incident', matterType);
 	await next(user);
+}
+
+const captchaCheckbox = () => screen.getByRole('checkbox', { name: /not a robot/ });
+
+async function completeCaptchaAndSubmit(user: UserEvent) {
+	await user.click(captchaCheckbox());
+	await user.click(screen.getByRole('button', { name: 'Submit' }));
+}
+
+/** Fills a slip-and-fall intake with only its required answers and goes to the review step. */
+async function fillToReview(user: UserEvent) {
+	await startMatter(user, 'A slip and fall');
+	await user.type(textbox('When did this happen?'), 'Last week');
+	await user.type(textbox('What happened?'), 'I slipped on a wet floor near the entrance.');
+	await user.type(textbox('Where exactly did you fall?'), 'Store entrance');
+	await next(user);
+	await user.type(textbox('How would you best describe your injuries?'), 'Sprained wrist');
+	await next(user);
+	expect(heading('Review your answers')).toBeInTheDocument();
 }
 
 async function fillCollisionSection(user: UserEvent, narrative = NARRATIVE) {
@@ -165,22 +187,25 @@ describe('IntakeForm', () => {
 		expect(heading('Review your answers')).toBeInTheDocument();
 		expect(screen.getByText('Sam Driver')).toBeInTheDocument();
 		expect(screen.getByText(NARRATIVE)).toBeInTheDocument();
-		await user.click(screen.getByRole('button', { name: 'Submit' }));
+		await completeCaptchaAndSubmit(user);
 
-		expect(onSubmit).toHaveBeenCalledWith({
-			fullName: 'Test Client',
-			email: 'client@example.com',
-			matterType: 'pi_motor_vehicle',
-			answers: {
-				occurredOn: 'Around March 2026',
-				vehicles: [{ clientInVehicle: 'yes', driver: 'Test Client' }],
-				narrative: NARRATIVE,
-				injuries: 'Whiplash',
-				signedDocuments: 'no',
-				opposingParties: ['Sam Driver', 'Owner Co'],
+		expect(onSubmit).toHaveBeenCalledWith(
+			{
+				fullName: 'Test Client',
+				email: 'client@example.com',
+				matterType: 'pi_motor_vehicle',
+				answers: {
+					occurredOn: 'Around March 2026',
+					vehicles: [{ clientInVehicle: 'yes', driver: 'Test Client' }],
+					narrative: NARRATIVE,
+					injuries: 'Whiplash',
+					signedDocuments: 'no',
+					opposingParties: ['Sam Driver', 'Owner Co'],
+				},
+				disclaimerAcknowledged: true,
 			},
-			disclaimerAcknowledged: true,
-		});
+			TEST_CAPTCHA_TOKEN,
+		);
 	});
 
 	it('shows a server field error such as answers.vehicles[0].driver on that field, on its step', async () => {
@@ -202,11 +227,75 @@ describe('IntakeForm', () => {
 		await user.type(textbox('How would you best describe your injuries?'), 'Whiplash');
 		await next(user);
 		await next(user);
-		await user.click(screen.getByRole('button', { name: 'Submit' }));
+		await completeCaptchaAndSubmit(user);
 
 		expect(heading('About the collision')).toBeInTheDocument();
 		expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
 		expect(textbox("The driver's name")).toHaveAttribute('aria-invalid', 'true');
 		expect(textbox("The driver's name")).toHaveAccessibleDescription('Must be at most 200 characters');
+	});
+
+	it("doesn't send the intake until the CAPTCHA is completed", async () => {
+		const { user, onSubmit } = setup();
+		await fillToReview(user);
+
+		await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+		expect(onSubmit).not.toHaveBeenCalled();
+		expect(screen.getByRole('alert')).toHaveTextContent('Complete the verification check before you submit.');
+
+		await completeCaptchaAndSubmit(user);
+		expect(onSubmit).toHaveBeenCalledOnce();
+		expect(screen.queryByText('Complete the verification check before you submit.')).not.toBeInTheDocument();
+	});
+
+	it('keeps every answer after a failed submit', async () => {
+		const { user, onSubmit } = setup();
+		onSubmit.mockRejectedValue(new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Failed to fetch' }));
+		await fillToReview(user);
+
+		await completeCaptchaAndSubmit(user);
+
+		expect(screen.getByRole('alert')).toHaveTextContent("We couldn't reach the server.");
+		expect(heading('Review your answers')).toBeInTheDocument();
+		expect(screen.getByText('Sprained wrist')).toBeInTheDocument();
+		for (let step = 0; step < 4; step++) await user.click(screen.getByRole('button', { name: 'Back' }));
+		expect(textbox('Your full name')).toHaveValue('Test Client');
+		expect(textbox('Email address')).toHaveValue('client@example.com');
+	});
+
+	it('resets a rejected CAPTCHA and sends a new token on the retry', async () => {
+		const { user, onSubmit } = setup();
+		onSubmit.mockRejectedValueOnce(
+			new ApiError({ status: 422, code: 'CAPTCHA_INVALID', message: 'The CAPTCHA token is invalid or expired' }),
+		);
+		await fillToReview(user);
+
+		await completeCaptchaAndSubmit(user);
+
+		expect(screen.getByRole('alert')).toHaveTextContent('The verification check expired or failed.');
+		expect(captchaCheckbox()).not.toBeChecked();
+		await user.click(screen.getByRole('button', { name: 'Submit' }));
+		expect(onSubmit).toHaveBeenCalledOnce();
+
+		await completeCaptchaAndSubmit(user);
+		expect(onSubmit).toHaveBeenCalledTimes(2);
+		expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), TEST_CAPTCHA_TOKEN);
+	});
+
+	it('shows that it is submitting and sends only once while it waits', async () => {
+		const { user, onSubmit } = setup();
+		let finish = () => {};
+		onSubmit.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+		await fillToReview(user);
+
+		await completeCaptchaAndSubmit(user);
+
+		const button = screen.getByRole('button', { name: 'Submitting…' });
+		expect(button).toBeDisabled();
+		await user.click(button);
+		await user.keyboard('{Enter}');
+		expect(onSubmit).toHaveBeenCalledOnce();
+		finish();
 	});
 });

@@ -13,13 +13,15 @@ type Stage = 'disclaimer' | 'form' | 'submitted';
 
 /**
  * The public "Get a Case Review" flow: disclaimer → form → confirmation. The form starts only after the disclaimer is
- * acknowledged. The CAPTCHA token and the specific submit errors (429, 503) arrive with PRI-40.
+ * acknowledged. A failed submit throws back to the form, which shows the error and keeps the answers.
  */
 export function CaseReview() {
 	const [stage, setStage] = useState<Stage>('disclaimer');
 
-	async function submit(request: IntakeRequest) {
-		await unwrap(api.POST('/public/intake', { body: request }));
+	async function submit(request: IntakeRequest, captchaToken: string) {
+		await unwrap(
+			api.POST('/public/intake', { body: request, params: { header: { 'X-Captcha-Token': captchaToken } } }),
+		);
 		setStage('submitted');
 	}
 

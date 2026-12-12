@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { matterTypeChoices } from '@/question-sets/current';
 import type { MatterType } from '@/question-sets/question-set';
 
+import { CaptchaWidget } from './captcha-widget';
 import { ChoiceField } from './choice-field';
 import { ContactStep } from './contact-step';
 import { stepSchema } from './form-schema';
@@ -30,13 +31,23 @@ const stepResolver: Resolver<IntakeFormValues, number> = (values, stepIndex = 0,
 };
 
 /**
- * The multi-step intake form: contact details → matter type → the matter type's sections → review. Answers stay in
- * the form while the client moves back and forth. `onSubmit` sends the request; if it throws core-api's 422, each
- * field error is shown on its field and the client is taken to the first step with one.
+ * The multi-step intake form: contact details → matter type → the matter type's sections → review, where the client
+ * completes the CAPTCHA. Answers stay in the form while the client moves back and forth, and after any failed submit.
+ * `onSubmit` sends the request with the CAPTCHA token; if it throws, the error is shown and the CAPTCHA reset (its
+ * token is single use), and for core-api's 422 each field error is shown on its field and the client is taken to the
+ * first step with one.
  */
-export function IntakeForm({ onSubmit }: { onSubmit: (request: IntakeRequest) => Promise<void> }) {
+export function IntakeForm({
+	onSubmit,
+}: {
+	onSubmit: (request: IntakeRequest, captchaToken: string) => Promise<void>;
+}) {
 	const [stepIndex, setStepIndex] = useState(0);
 	const [submitError, setSubmitError] = useState<unknown>();
+	// A new key remounts the CAPTCHA, which resets it and clears the token.
+	const [captchaKey, setCaptchaKey] = useState(0);
+	const [captchaToken, setCaptchaToken] = useState<string>();
+	const [captchaMissing, setCaptchaMissing] = useState(false);
 	const form = useForm<IntakeFormValues, number>({
 		defaultValues: initialFormValues(),
 		resolver: stepResolver,
@@ -59,10 +70,17 @@ export function IntakeForm({ onSubmit }: { onSubmit: (request: IntakeRequest) =>
 
 	const submit = form.handleSubmit(async (values) => {
 		if (!values.matterType) return;
+		if (!captchaToken) {
+			setCaptchaMissing(true);
+			return;
+		}
 		setSubmitError(undefined);
 		try {
-			await onSubmit(toIntakeRequest({ ...values, matterType: values.matterType }));
+			await onSubmit(toIntakeRequest({ ...values, matterType: values.matterType }), captchaToken);
 		} catch (error) {
+			// Whatever failed, the token may have been used: the next attempt needs a new one.
+			setCaptchaKey((key) => key + 1);
+			setCaptchaToken(undefined);
 			setSubmitError(error);
 			if (error instanceof ApiError) showFieldErrors(error, values.matterType);
 		}
@@ -104,6 +122,22 @@ export function IntakeForm({ onSubmit }: { onSubmit: (request: IntakeRequest) =>
 				)}
 				{step.kind === 'section' && matterType && <SectionStep section={step.section} matterType={matterType} />}
 				{step.kind === 'review' && matterType && <ReviewStep values={form.getValues()} matterType={matterType} />}
+				{step.kind === 'review' && (
+					<div className="flex flex-col gap-2">
+						<CaptchaWidget
+							key={captchaKey}
+							onToken={(token) => {
+								setCaptchaToken(token);
+								if (token) setCaptchaMissing(false);
+							}}
+						/>
+						{captchaMissing && (
+							<p role="alert" className="text-sm text-destructive">
+								Complete the verification check before you submit.
+							</p>
+						)}
+					</div>
+				)}
 
 				<div className="flex gap-3">
 					{stepIndex > 0 && (
@@ -111,8 +145,8 @@ export function IntakeForm({ onSubmit }: { onSubmit: (request: IntakeRequest) =>
 							Back
 						</Button>
 					)}
-					<Button type="submit" disabled={form.formState.isSubmitting}>
-						{step.kind === 'review' ? 'Submit' : 'Next'}
+					<Button type="submit" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting}>
+						{step.kind !== 'review' ? 'Next' : form.formState.isSubmitting ? 'Submitting…' : 'Submit'}
 					</Button>
 				</div>
 			</form>
