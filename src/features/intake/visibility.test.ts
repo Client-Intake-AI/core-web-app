@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+
+import { piQuestionSetsV2 } from '@/question-sets/pi-v2';
+import type { Question } from '@/question-sets/question-set';
+
+import { isShown } from './visibility';
+
+function question(matterType: 'pi_motor_vehicle' | 'pi_slip_and_fall', key: string): Question {
+	const found = piQuestionSetsV2[matterType].sections
+		.flatMap((section) => section.questions)
+		.find((q) => 'key' in q && q.key === key);
+	if (!found) throw new Error(`No question ${key}`);
+	return found;
+}
+
+describe('isShown', () => {
+	const trafficSignals = question('pi_motor_vehicle', 'trafficSignals');
+
+	it('shows the traffic-light question when "What happened?" mentions no lights or signs', () => {
+		expect(isShown(trafficSignals, {})).toBe(true);
+		expect(isShown(trafficSignals, { narrative: 'The other car hit mine from behind on the highway.' })).toBe(true);
+	});
+
+	it.each([
+		'The light was red when I stopped.',
+		'Traffic LIGHTS were out.',
+		'There was a stop sign at the corner.',
+		'He ignored the yield.',
+		'I was in the crosswalk.',
+		'The signal turned green.',
+		'It was amber.',
+	])('hides the traffic-light question when "What happened?" says: %s', (narrative) => {
+		expect(isShown(trafficSignals, { narrative })).toBe(false);
+	});
+
+	it('matches whole words only', () => {
+		expect(isShown(trafficSignals, { narrative: 'I was injured and signed nothing, lightheaded after.' })).toBe(true);
+	});
+
+	it.each([
+		['pi_slip_and_fall', 'opposingParties', 'ownerInfoKnown'],
+		['pi_slip_and_fall', 'ownerDetails', 'ownerInfoKnown'],
+	] as const)('shows %s %s only after a "yes" to %s', (matterType, key, opener) => {
+		const conditional = question(matterType, key);
+
+		expect(isShown(conditional, {})).toBe(false);
+		expect(isShown(conditional, { [opener]: 'no' })).toBe(false);
+		expect(isShown(conditional, { [opener]: 'yes' })).toBe(true);
+	});
+
+	it('always shows a question without a condition', () => {
+		expect(isShown(question('pi_motor_vehicle', 'narrative'), {})).toBe(true);
+	});
+});
