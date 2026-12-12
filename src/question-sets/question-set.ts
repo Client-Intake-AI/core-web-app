@@ -61,6 +61,10 @@ export interface ChoiceSetQuestion {
 export interface TextListQuestion {
 	readonly type: 'textList';
 	readonly key: string;
+	/** Heads the whole list where it's shown as one answer (the firm's submission detail). */
+	readonly label: string;
+	/** Only v1 has a required list, and the form never asks v1. */
+	readonly required?: boolean;
 	readonly inputLabels: readonly string[];
 	readonly maxLength: number;
 	readonly showWhen?: ShowWhen;

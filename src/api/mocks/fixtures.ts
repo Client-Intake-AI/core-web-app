@@ -98,6 +98,33 @@ export const submission: Schemas['SubmissionDetail'] = {
 			category: 'photos',
 			createdAt: '2026-03-20T09:55:00Z',
 		},
+		{
+			id: '00000000-0000-4000-8000-000000000502',
+			filename: 'clinic-notes.pdf',
+			mime: 'application/pdf',
+			size: 204_800,
+			scanStatus: 'pending',
+			category: 'medical',
+			createdAt: '2026-03-20T09:56:00Z',
+		},
+		{
+			id: '00000000-0000-4000-8000-000000000503',
+			filename: 'pay-stub.pdf',
+			mime: 'application/pdf',
+			size: 51_200,
+			scanStatus: 'infected',
+			category: 'income',
+			createdAt: '2026-03-20T09:57:00Z',
+		},
+		{
+			id: '00000000-0000-4000-8000-000000000504',
+			filename: 'entrance.png',
+			mime: 'image/png',
+			size: 2_097_152,
+			scanStatus: 'failed',
+			category: 'photos',
+			createdAt: '2026-03-20T09:58:00Z',
+		},
 	],
 	conflictMatches: [
 		{
@@ -127,6 +154,57 @@ export const submission: Schemas['SubmissionDetail'] = {
 		createdAt: '2026-03-21T11:05:00Z',
 	},
 	drafts: [draftSummary],
+};
+
+/** A collision submitted with question set v1 (before PRI-54): its attachments have no category. */
+export const submissionV1: Schemas['SubmissionDetail'] = {
+	...submission,
+	id: '00000000-0000-4000-8000-000000000205',
+	reference: '00000000-0000-4000-8000-000000000205',
+	matterType: 'pi_motor_vehicle',
+	status: 'conflict_review',
+	conflictStatus: 'review_needed',
+	client: { name: 'Jamie Synthetic', email: 'jamie.synthetic@example.test' },
+	answers: {
+		opposingParties: ['Jordan Sample'],
+		othersInvolved: ['Example Insurance Co.'],
+		occurredOn: 'around January 2026',
+		narrative: 'Another car ran a red light and struck the passenger side of my car.',
+		outcomeSought: 'Compensation for my injuries',
+		vehicles: [
+			{ clientInVehicle: 'yes', description: 'Blue hatchback', directionOfTravel: 'Northbound' },
+			{ clientInVehicle: 'no', driver: 'Jordan Sample', actions: 'Ran the red light' },
+		],
+		policeAttended: 'yes',
+		policeDetails: 'Report number to follow',
+		injuries: 'Whiplash',
+		reportedIncident: 'unsure',
+	},
+	answersSchemaVersion: '1',
+	attachments: [
+		{
+			id: '00000000-0000-4000-8000-000000000505',
+			filename: 'collision-report.pdf',
+			mime: 'application/pdf',
+			size: 307_200,
+			scanStatus: 'clean',
+			createdAt: '2026-01-20T09:55:00Z',
+		},
+	],
+	conflictMatches: [
+		{
+			...submission.conflictMatches[0]!,
+			id: '00000000-0000-4000-8000-000000000602',
+			enteredName: 'Jordan Sample',
+			risk: 'possible',
+			record: { id: '00000000-0000-4000-8000-000000000302', name: 'Jordan Sample', relationship: 'adverse_party' },
+			resolution: undefined,
+			resolvedBy: undefined,
+			resolvedAt: undefined,
+		},
+	],
+	authorization: undefined,
+	drafts: [],
 };
 
 // Newest first, like core-api.

@@ -3,7 +3,16 @@ import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
 
 import type { components } from '../generated/core-api';
-import { conflictRecords, draft, importPreview, lawyer, submission, submissionSummaries, users } from './fixtures';
+import {
+	conflictRecords,
+	draft,
+	importPreview,
+	lawyer,
+	submission,
+	submissionSummaries,
+	submissionV1,
+	users,
+} from './fixtures';
 
 // One handler per core-api endpoint the app calls, answering with synthetic fixtures. They don't keep state: a test
 // that needs another answer (an error, an empty list) overrides one with `server.use(...)`.
@@ -84,8 +93,11 @@ export const handlers = [
 			items: submissionSummaries.filter((item) => filters.every((key) => item[key] === query.get(key))),
 		});
 	}),
+	// The v1 fixture by its ID; any other ID gets the v2 fixture.
 	http.get<IdParams, never, Schemas['SubmissionDetail']>(url('/submissions/:id'), ({ params }) =>
-		HttpResponse.json({ ...submission, id: params.id, reference: params.id }),
+		HttpResponse.json(
+			params.id === submissionV1.id ? submissionV1 : { ...submission, id: params.id, reference: params.id },
+		),
 	),
 	http.post<IdParams, Schemas['AssignRequest'], Schemas['TriageResponse']>(
 		url('/submissions/:id/assign'),

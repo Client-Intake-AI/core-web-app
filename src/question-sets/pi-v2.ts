@@ -130,6 +130,7 @@ const fall: Section = {
 		{
 			type: 'textList',
 			key: 'opposingParties',
+			label: "The property owner's name",
 			inputLabels: ["The owner's name"],
 			maxLength: SHORT_TEXT,
 			showWhen: { key: 'ownerInfoKnown', equals: 'yes' },
@@ -205,6 +206,7 @@ const otherDriver: Section = {
 		{
 			type: 'textList',
 			key: 'opposingParties',
+			label: 'The other driver and the vehicle owner',
 			inputLabels: ["The other driver's name", "The vehicle owner's name, if different"],
 			maxLength: SHORT_TEXT,
 		},
