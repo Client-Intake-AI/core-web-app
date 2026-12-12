@@ -19,13 +19,14 @@ import { canEditConflictList } from './conflict-list-editors';
 import { ConflictRecordDialog } from './conflict-record-dialog';
 import { type ConflictFilters as Filters, conflictsQuery } from './conflicts-query';
 import { DeleteConflictDialog } from './delete-conflict-dialog';
+import { ImportConflictsDialog } from './import-conflicts-dialog';
 
 type ConflictRecord = components['schemas']['ConflictRecordView'];
 type Change = 'added' | 'updated' | 'deleted';
 
 /**
  * The firm's conflict list (`GET /conflicts`), by name, a page at a time ("Load more"), with search and filters.
- * Editors add, edit, and delete entries; deleted entries are hidden unless "show deleted" is on, and can't be edited.
+ * Editors add, edit, delete, and import entries; deleted entries are hidden unless "show deleted" is on, and can't be edited.
  * After a change a notice says that affected submissions show "re-check needed": checks never re-run on their own.
  */
 export function ConflictList() {
@@ -33,6 +34,7 @@ export function ConflictList() {
 	const canEdit = canEditConflictList(user.role);
 	const [filters, setFilters] = useState<Filters>({});
 	const [editing, setEditing] = useState<ConflictRecord | 'new' | null>(null);
+	const [importing, setImporting] = useState(false);
 	const [change, setChange] = useState<Change | null>(null);
 	const list = useInfiniteQuery(conflictsQuery(filters));
 	const records = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -41,7 +43,14 @@ export function ConflictList() {
 		<section className="flex flex-col gap-6">
 			<div className="flex flex-wrap items-center justify-between gap-4">
 				<h1 className="text-2xl font-semibold">Conflict list</h1>
-				{canEdit && <Button onClick={() => setEditing('new')}>Add entry</Button>}
+				{canEdit && (
+					<div className="flex flex-wrap gap-2">
+						<Button variant="outline" onClick={() => setImporting(true)}>
+							Import from file
+						</Button>
+						<Button onClick={() => setEditing('new')}>Add entry</Button>
+					</div>
+				)}
 			</div>
 			{change && (
 				<Alert role="status">
@@ -143,6 +152,7 @@ export function ConflictList() {
 					}}
 				/>
 			)}
+			{importing && <ImportConflictsDialog onClose={() => setImporting(false)} />}
 		</section>
 	);
 }

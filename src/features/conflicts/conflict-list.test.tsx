@@ -108,6 +108,7 @@ describe('ConflictList', () => {
 	it('offers editing to staff too, as core-api allows every firm role today', async () => {
 		renderList(staff);
 		expect(await screen.findByRole('button', { name: 'Add entry' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Import from file' })).toBeInTheDocument();
 		expect(
 			within(await rowOf(organization.name)).getByRole('button', { name: `Edit ${organization.name}` }),
 		).toBeEnabled();

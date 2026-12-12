@@ -104,3 +104,11 @@ export const matterStatusLabels: Record<NonNullable<Schemas['ConflictRecordView'
 	open: 'Open',
 	closed: 'Closed',
 };
+
+/** A conflict import row's outcome, in the preview and the result. */
+export const importOutcomeLabels: Record<Schemas['ConflictImportRowView']['outcome'], string> = {
+	add: 'Add',
+	update: 'Update',
+	unchanged: 'Unchanged',
+	error: 'Error',
+};
