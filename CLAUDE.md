@@ -9,7 +9,7 @@ All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browse
 - Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
 - Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
 
-**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. The feature folders are empty until their tickets. Playwright arrives with PRI-51.
+**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). PRI-34 added the shadcn component set, status badges and labels, the error banner, the DRAFT label, the toaster, and the firm shell's user menu (see UI components). PRI-36 added Firebase sign-in, the portal's session check, and the current user (see Auth). PRI-58 made the browser mocks start once under Strict Mode. PRI-37 added the case-review page's disclaimer gate, the confirmation screen, and `toIntakeRequest` (see Public intake). The other feature folders are empty until their tickets. Playwright arrives with PRI-51.
 
 ## Stack
 
@@ -94,7 +94,7 @@ tests/e2e/             Playwright
 - One component per file, kebab-case file names, named exports (default exports only where Next.js requires them: `page.tsx`, `layout.tsx`). No barrel `index.ts` files.
 - Tests sit next to the code they test (`gating.ts` + `gating.test.ts`).
 - knip fails CI on unused files, exports, and dependencies: delete code you stop using. `knip.config.ts` treats `src/components/ui/*.tsx` as entry files, so shadcn's unused exports (and not-yet-used components) aren't reported; everything else is. Its `ignoreIssues` entry for the generated file's unused types (`webhooks`, `$defs`) stays.
-- ESLint also fails on: default exports outside Next.js special files (`page.tsx`, `layout.tsx`, …), `route.ts` files and `'use server'` (rule 2), and `console` calls (rule 1; a log of IDs needs a reviewed `eslint-disable-next-line` comment). `eslint.config.test.ts` proves each rule fires; add a case there when you add a rule.
+- ESLint also fails on: default exports outside Next.js special files (`page.tsx`, `layout.tsx`, …), `route.ts` files and `'use server'` (rule 2), an import of any feature but `intake` from `app/(public)/` (rule 6), and `console` calls (rule 1; a log of IDs needs a reviewed `eslint-disable-next-line` comment). `eslint.config.test.ts` proves each rule fires; add a case there when you add a rule.
 - Empty folders hold a `.gitkeep`; delete it when the folder gets its first file.
 - Page props: type `params` as `{ params: Promise<{ id: string }> }`, not Next's generated `PageProps`, so `tsc` runs without `next typegen`.
 - Every env variable is read once in `src/lib/env.ts` and validated with Zod. Write each as `process.env.NEXT_PUBLIC_…` in full (Next.js only inlines literal references). A new variable goes in `env.ts`, `.env.example`, the `env` block of `vitest.config.mts`, and Vercel's Production and Preview settings.
@@ -171,6 +171,9 @@ Checked against core-api `main` on 2026-12-11.
 - CAPTCHA tokens are single use: a fresh one for each upload and for the intake.
 - Uploads: PDF, JPEG, PNG; ≤20 MB; ≤10 files across all attachment areas; `category` is the area (`police_report`, `medical`, `income`, `photos`). The intake must follow within 24 hours of an upload.
 - The confirmation screen is the client's only receipt (no email). It repeats the disclaimer and shows no AI output.
+- **Disclaimer (PRI-37):** wording in `src/content/disclaimer.ts`; `DisclaimerNotice` renders it. `CaseReview` (`features/intake/case-review.tsx`) shows `DisclaimerStep` first and renders the form only after the checkbox is ticked: the form (PRI-38) replaces the placeholder there, so it never needs its own acknowledgement field.
+- Build the `POST /public/intake` body with `toIntakeRequest(fields)` (`features/intake/intake-request.ts`): it always sets `disclaimerAcknowledged: true`. PRI-40 sends it, then swaps the flow to `<IntakeConfirmation />` on 201. The confirmation takes no props and doesn't show `reference` (open decision below); don't pass it core-api data.
+- Don't tell the client they needn't attach documents (the prototype's wording): uploads exist (PRI-41).
 
 ## Firm portal
 
@@ -221,7 +224,7 @@ Flag these in the PR if a ticket runs into them:
 - Disclaimer wording and whether to record its version — PRI-37
 - Attestation wording (prototype text, pending counsel) — PRI-49
 - PDF output in addition to DOCX — PRI-31
-- Whether to show the submission reference to the client — PRI-37
+- Whether to show the submission reference to the client (not shown today) — PRI-37
 
 External blockers (build against mocks until resolved): CAPTCHA keys, Canadian object storage, counsel approval of the PI templates (production returns `TEMPLATE_NOT_APPROVED` until then).
 

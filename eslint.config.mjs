@@ -46,6 +46,24 @@ export default defineConfig([
 		},
 	},
 
+	// No AI-generated text on public pages (CLAUDE.md rule 6): they use the intake feature only, never a firm feature.
+	{
+		files: ['src/app/(public)/**/*.{ts,tsx}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: 'features/(?!intake/)',
+							message: 'Public pages use only the intake feature: no AI output on public pages (CLAUDE.md rule 6).',
+						},
+					],
+				},
+			],
+		},
+	},
+
 	// Named exports only; Next.js requires default exports from its special files.
 	{
 		files: ['src/**/*.{ts,tsx}'],

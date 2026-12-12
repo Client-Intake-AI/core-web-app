@@ -66,6 +66,20 @@ describe('import boundaries', () => {
 	});
 });
 
+describe('public pages', () => {
+	it.each(['drafting', 'submissions', 'conflicts'])('fails an import of the %s feature', async (feature) => {
+		const code = `import { thing } from '@/features/${feature}/thing';\nexport const x = thing;\n`;
+
+		expect(await ruleIds('src/app/(public)/x/page.tsx', code)).toContain('no-restricted-imports');
+	});
+
+	it('allows the intake feature', async () => {
+		const code = `import { CaseReview } from '@/features/intake/case-review';\nexport const x = CaseReview;\n`;
+
+		expect(await ruleIds('src/app/(public)/x/page.tsx', code)).toEqual([]);
+	});
+});
+
 describe('data residency', () => {
 	it('fails a route handler', async () => {
 		expect(await ruleIds('src/app/firm/route.ts', 'export const x = 1;\n')).toContain('no-restricted-syntax');
