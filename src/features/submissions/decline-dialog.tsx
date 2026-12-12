@@ -29,14 +29,21 @@ type ReasonCode = components['schemas']['DeclineRequest']['reasonCode'];
 
 const REASONS = Object.keys(declineReasonLabels) as ReasonCode[];
 
+type DeclineDialogProps = {
+	submissionId: string;
+	/** Preselects a reason, e.g. `conflict_of_interest` after a match was resolved as decline. */
+	defaultReason?: ReasonCode;
+	triggerLabel?: string;
+};
+
 /**
  * Declines the submission (`POST /submissions/:id/decline`) after a confirmation that requires a reason code. Codes
  * only, no free text, so no client data reaches the audit log. A declined submission is read-only.
  */
-export function DeclineDialog({ submissionId }: { submissionId: string }) {
+export function DeclineDialog({ submissionId, defaultReason, triggerLabel = 'Decline' }: DeclineDialogProps) {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
-	const [reason, setReason] = useState<ReasonCode | null>(null);
+	const [reason, setReason] = useState<ReasonCode | null>(defaultReason ?? null);
 	const [missingReason, setMissingReason] = useState(false);
 	const reasonsLabelId = useId();
 	const missingReasonId = useId();
@@ -52,7 +59,7 @@ export function DeclineDialog({ submissionId }: { submissionId: string }) {
 	const onOpenChange = (next: boolean) => {
 		setOpen(next);
 		if (!next) {
-			setReason(null);
+			setReason(defaultReason ?? null);
 			setMissingReason(false);
 			decline.reset();
 		}
@@ -68,7 +75,7 @@ export function DeclineDialog({ submissionId }: { submissionId: string }) {
 
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogTrigger render={<Button variant="destructive" />}>Decline</AlertDialogTrigger>
+			<AlertDialogTrigger render={<Button variant="destructive" />}>{triggerLabel}</AlertDialogTrigger>
 			<AlertDialogContent>
 				<AlertDialogHeader>
 					<AlertDialogTitle>Decline this submission?</AlertDialogTitle>
