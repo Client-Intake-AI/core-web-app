@@ -8,7 +8,7 @@ const sharedFolders = ['api', 'auth', 'components', 'content', 'question-sets', 
 export default defineConfig([
 	...nextVitals,
 	...nextTs,
-	globalIgnores(['.next/**', 'next-env.d.ts', 'src/api/generated/**']),
+	globalIgnores(['.next/**', 'next-env.d.ts', 'src/api/generated/**', 'public/mockServiceWorker.js']),
 
 	// Imports flow one way: app → features → shared. Features never import each other; shared never imports a feature.
 	{

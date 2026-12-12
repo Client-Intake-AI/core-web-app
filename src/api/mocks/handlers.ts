@@ -1,0 +1,188 @@
+import { http, HttpResponse } from 'msw';
+
+import { env } from '@/lib/env';
+
+import type { components } from '../generated/core-api';
+import { conflictRecords, draft, importPreview, lawyer, submission, submissionSummaries, users } from './fixtures';
+
+// One handler per core-api endpoint the app calls, answering with synthetic fixtures. They don't keep state: a test
+// that needs another answer (an error, an empty list) overrides one with `server.use(...)`.
+type Schemas = components['schemas'];
+type IdParams = { id: string };
+
+const url = (path: string) => `${env.NEXT_PUBLIC_API_BASE_URL}${path}`;
+const now = () => new Date().toISOString();
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export const handlers = [
+	// Public intake
+	http.post<never, Schemas['AttachmentUploadRequest'], Schemas['AttachmentUploadResponse']>(
+		url('/public/attachments'),
+		async ({ request }) => {
+			const body = await request.json();
+			return HttpResponse.json(
+				{
+					attachmentId: crypto.randomUUID(),
+					uploadUrl: 'https://storage.example.test/attachments/upload',
+					uploadMethod: 'PUT',
+					uploadHeaders: { 'Content-Type': body.mimeType, 'Content-Length': String(body.size) },
+					expiresAt: now(),
+				},
+				{ status: 201 },
+			);
+		},
+	),
+	http.post<never, Schemas['IntakeRequest'], Schemas['IntakeResponse']>(url('/public/intake'), () =>
+		HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 }),
+	),
+
+	// Auth and users
+	http.get<never, never, Schemas['MeResponse']>(url('/auth/me'), () => HttpResponse.json(lawyer)),
+	http.get<never, never, Schemas['FirmUserPage']>(url('/users'), () => HttpResponse.json({ items: users })),
+
+	// Submissions
+	http.get<never, never, Schemas['SubmissionPage']>(url('/submissions'), () =>
+		HttpResponse.json({ items: submissionSummaries }),
+	),
+	http.get<IdParams, never, Schemas['SubmissionDetail']>(url('/submissions/:id'), ({ params }) =>
+		HttpResponse.json({ ...submission, id: params.id, reference: params.id }),
+	),
+	http.post<IdParams, Schemas['AssignRequest'], Schemas['TriageResponse']>(
+		url('/submissions/:id/assign'),
+		async ({ params, request }) => {
+			const { userId } = await request.json();
+			return HttpResponse.json({ id: params.id, status: 'triage', assignedTo: userId });
+		},
+	),
+	http.post<IdParams, never, Schemas['TriageResponse']>(url('/submissions/:id/accept'), ({ params }) =>
+		HttpResponse.json({ id: params.id, status: 'conflict_review', assignedTo: lawyer.id }),
+	),
+	http.post<IdParams, Schemas['DeclineRequest'], Schemas['TriageResponse']>(
+		url('/submissions/:id/decline'),
+		async ({ params, request }) => {
+			const { reasonCode } = await request.json();
+			return HttpResponse.json({ id: params.id, status: 'declined', declineReason: reasonCode });
+		},
+	),
+	http.get<IdParams & { attachmentId: string }, never, Schemas['AttachmentUrlResponse']>(
+		url('/submissions/:id/attachments/:attachmentId/url'),
+		() => HttpResponse.json({ url: 'https://storage.example.test/attachments/download', expiresAt: now() }),
+	),
+
+	// Conflict check, resolution, authorization
+	http.post<IdParams, never, Schemas['ConflictCheckAccepted']>(url('/submissions/:id/conflicts/check'), () =>
+		HttpResponse.json({ jobId: crypto.randomUUID() }, { status: 202 }),
+	),
+	http.post<IdParams & { matchId: string }, Schemas['ResolveConflictRequest'], Schemas['ConflictResolutionResponse']>(
+		url('/submissions/:id/conflicts/:matchId/resolve'),
+		async ({ params, request }) => {
+			const { resolution } = await request.json();
+			return HttpResponse.json({
+				matchId: params.matchId,
+				resolution: resolution ?? 'no-conflict',
+				resolvedBy: lawyer.id,
+				resolvedAt: now(),
+				conflictStatus: 'resolved',
+			});
+		},
+	),
+	http.post<IdParams, Schemas['AuthorizeRequest'], Schemas['AuthorizeResponse']>(
+		url('/submissions/:id/authorize'),
+		({ params }) =>
+			HttpResponse.json({
+				id: params.id,
+				status: 'authorized',
+				authorization: {
+					id: crypto.randomUUID(),
+					lawyerId: lawyer.id,
+					lawyerName: lawyer.name,
+					lsoNumber: lawyer.lsoNumber ?? '',
+					createdAt: now(),
+				},
+			}),
+	),
+
+	// Drafting
+	http.post<IdParams, Schemas['DraftRequest'], Schemas['DraftAccepted']>(url('/submissions/:id/draft'), () =>
+		HttpResponse.json({ draftId: draft.id, version: draft.version }, { status: 202 }),
+	),
+	http.get<IdParams, never, Schemas['DraftPage']>(url('/submissions/:id/drafts'), () =>
+		HttpResponse.json({ items: submission.drafts }),
+	),
+	http.get<IdParams, never, Schemas['DraftDetail']>(url('/drafts/:id'), ({ params }) =>
+		HttpResponse.json({ ...draft, id: params.id }),
+	),
+	http.post<IdParams, Schemas['CertifyRequest'], Schemas['CertifyResponse']>(url('/drafts/:id/certify'), ({ params }) =>
+		HttpResponse.json({
+			draftId: params.id,
+			version: draft.version,
+			submissionId: draft.submissionId,
+			status: 'certified',
+			certification: {
+				id: crypto.randomUUID(),
+				lawyerId: lawyer.id,
+				lawyerName: lawyer.name,
+				lsoNumber: lawyer.lsoNumber ?? '',
+				certifiedAt: now(),
+			},
+		}),
+	),
+	http.get<IdParams>(url('/drafts/:id/download'), () =>
+		HttpResponse.arrayBuffer(new ArrayBuffer(8), { headers: { 'Content-Type': DOCX } }),
+	),
+
+	// Conflict list
+	http.get<never, never, Schemas['ConflictRecordPage']>(url('/conflicts'), () =>
+		HttpResponse.json({ items: conflictRecords }),
+	),
+	http.post<never, Schemas['ConflictRecordRequest'], Schemas['ConflictRecordView']>(
+		url('/conflicts'),
+		async ({ request }) => {
+			const body = await request.json();
+			return HttpResponse.json(
+				{
+					id: crypto.randomUUID(),
+					name: body.name ?? '',
+					entityType: body.entityType,
+					relationship: body.relationship ?? 'current_client',
+					fileNumber: body.fileNumber,
+					matterStatus: body.matterStatus,
+					dateOpened: body.dateOpened,
+					dateClosed: body.dateClosed,
+					responsibleLawyer: body.responsibleLawyer,
+					aliases: body.aliases ?? [],
+					notes: body.notes,
+					createdBy: lawyer.id,
+					createdAt: now(),
+					updatedAt: now(),
+				},
+				{ status: 201 },
+			);
+		},
+	),
+	http.patch<IdParams, Schemas['ConflictRecordRequest'], Schemas['ConflictRecordView']>(
+		url('/conflicts/:id'),
+		async ({ params, request }) => {
+			const changes = await request.json();
+			const record = conflictRecords[0]!;
+			return HttpResponse.json({
+				...record,
+				id: params.id,
+				name: changes.name ?? record.name,
+				relationship: changes.relationship ?? record.relationship,
+				updatedBy: lawyer.id,
+				updatedAt: now(),
+			});
+		},
+	),
+	http.delete<IdParams>(url('/conflicts/:id'), () => new HttpResponse(null, { status: 204 })),
+	http.get(url('/conflicts/template'), () =>
+		HttpResponse.arrayBuffer(new ArrayBuffer(8), { headers: { 'Content-Type': XLSX } }),
+	),
+	http.post<never, never, Schemas['ConflictImportResponse']>(url('/conflicts/import'), ({ request }) => {
+		const commit = new URL(request.url).searchParams.get('mode') === 'commit';
+		return HttpResponse.json(commit ? { ...importPreview, importId: crypto.randomUUID() } : importPreview);
+	}),
+];

@@ -4,3 +4,5 @@ package-lock.json
 next-env.d.ts
 openapi/core-api.yml
 src/api/generated
+.context
+public/mockServiceWorker.js

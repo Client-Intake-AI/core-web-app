@@ -9,7 +9,7 @@ All data and rules live in **core-api** (Kotlin/Micronaut). This app is a browse
 - Work items: Linear project "[P0] Client Intake Portal", milestone **M2 (frontend)**, issues PRI-33 to PRI-51
 - Backend: https://github.com/Client-Intake-AI/core-api. Its `CLAUDE.md` describes every endpoint's behaviour in detail; read the relevant section before building against an endpoint.
 
-**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. The feature folders are empty until their tickets. Playwright and MSW arrive with the tickets that first need them (PRI-51, PRI-35).
+**Status (2026-12-11):** PRI-33 put the Next.js scaffold in place: routes with placeholder pages, tooling, CI, and generated API types. PRI-35 added the API client, error mapping, TanStack Query, and MSW mocks of every endpoint (`src/api/`). The feature folders are empty until their tickets. Playwright arrives with PRI-51.
 
 ## Stack
 
@@ -48,7 +48,7 @@ Breaking one is a bug even if the ticket's tests pass.
 
 1. **No client data leaves the browser except to core-api and the signed storage URL.** No analytics, session replay, or error-reporting tool may capture form values, answers, names, drafts, or file names. Never `console.log` them. Log IDs only.
 2. **Next.js server code never handles client data.** No route handlers, server actions, or server-side fetches that read or proxy intake answers, drafts, or attachments. Firm pages fetch in the browser (client components). This is the data-residency rule: Vercel functions run in `yul1` (Montréal), but client data must still go straight from the browser to core-api.
-3. **Secrets never reach the repo or the browser.** Only `NEXT_PUBLIC_*` variables exist, and none is a secret: API base URL, CAPTCHA site key, Firebase web config. The LLM key, CAPTCHA secret, and storage keys live only in core-api.
+3. **Secrets never reach the repo or the browser.** Only `NEXT_PUBLIC_*` variables exist, and none is a secret: API base URL, API mocking switch, CAPTCHA site key, Firebase web config. The LLM key, CAPTCHA secret, and storage keys live only in core-api.
 4. **API types come only from `src/api/generated/`.** Never hand-write a request or response type, and never edit generated files.
 5. **core-api is the source of truth for permissions.** The UI hides or disables actions it knows will fail, but it always handles the 401/403/409/422 that comes back anyway: show the reason and refetch.
 6. **No AI-generated text on public pages.** Drafts and analysis appear only in the firm portal.
@@ -71,8 +71,11 @@ src/
     drafting/       authorize, generate, review, certify, download
   api/
     generated/      openapi-typescript output (never edited)
-    client.ts       the one openapi-fetch client: base URL, bearer token, CAPTCHA header
-    errors.ts       error shape, code → message mapping
+    client.ts       the one openapi-fetch client (`api`), `unwrap`, `setIdTokenSource`
+    errors.ts       `ApiError`, code → message mapping (`errorMessage`)
+    query-client.ts TanStack Query defaults: retries, 401 hook, refetch after a stale mutation
+    api-provider.tsx  QueryClientProvider, 401 → sign-in redirect, browser mocks (root layout)
+    mocks/          MSW: handlers for every endpoint, synthetic fixtures, Vitest server, browser worker
   auth/             Firebase sign-in, session, current user
   components/
     ui/             shadcn components
@@ -88,7 +91,7 @@ tests/e2e/             Playwright
 - Pages in `app/` stay thin: read params, render a feature component. Logic goes in `features/`.
 - One component per file, kebab-case file names, named exports (default exports only where Next.js requires them: `page.tsx`, `layout.tsx`). No barrel `index.ts` files.
 - Tests sit next to the code they test (`gating.ts` + `gating.test.ts`).
-- knip fails CI on unused files, exports, and dependencies: delete code you stop using. `knip.config.ts` has temporary exceptions; remove each when its ticket lands (generated types: PRI-35; hugeicons: PRI-34).
+- knip fails CI on unused files, exports, and dependencies: delete code you stop using. `knip.config.ts` has temporary exceptions; remove each when its ticket lands (hugeicons: PRI-34). Its `ignoreIssues` entry for the generated file's unused types (`webhooks`, `$defs`) stays.
 - ESLint also fails on: default exports outside Next.js special files (`page.tsx`, `layout.tsx`, …), `route.ts` files and `'use server'` (rule 2), and `console` calls (rule 1; a log of IDs needs a reviewed `eslint-disable-next-line` comment). `eslint.config.test.ts` proves each rule fires; add a case there when you add a rule.
 - Empty folders hold a `.gitkeep`; delete it when the folder gets its first file.
 - Page props: type `params` as `{ params: Promise<{ id: string }> }`, not Next's generated `PageProps`, so `tsc` runs without `next typegen`.
@@ -96,7 +99,11 @@ tests/e2e/             Playwright
 
 ## API conventions
 
-- Call core-api only through `src/api/client.ts`. It sets the base URL, attaches `Authorization: Bearer <Firebase ID token>` to firm calls (the SDK refreshes the token), and sends `X-Captcha-Token` on `POST /public/intake` and `POST /public/attachments`.
+- Call core-api only through `src/api/client.ts`. It sets the base URL and attaches `Authorization: Bearer <Firebase ID token>` to every call outside `/public/**` (sign-in registers the SDK's `getIdToken` with `setIdTokenSource`, PRI-36).
+  - Wrap each call in `unwrap`: `queryFn: () => unwrap(api.GET('/submissions/{id}', { params: { path: { id } } }))`. It returns the typed body, or throws an `ApiError` (`status`, `code`, `fields`, `requestId`, `retryAfterSeconds`; `status` 0 and code `NETWORK_ERROR` when no response came). Show `errorMessage(error)`, and `error.requestId` as a reference the user can quote.
+  - CAPTCHA: `POST /public/intake` and `POST /public/attachments` take the token as a typed header parameter: `params: { header: { 'X-Captcha-Token': token } }`.
+  - Binary responses: pass `parseAs: 'blob'`; the result is a `Blob`.
+- TanStack Query (`query-client.ts`) retries a query only after a network failure or a 5xx, never a 4xx. Any 401 calls the provider's redirect. A mutation that fails with 403, 409, or `PRECONDITION_FAILED` refetches every active query (rule 5); after a success, the mutation invalidates what it changed itself.
 - **Contract:** `openapi/core-api.yml` is a copy of core-api's committed spec (PRI-57). CI regenerates the types and fails on a diff, and fails when the copy differs from core-api `main`. Fix with `npm run api:sync`, then fix whatever no longer compiles. PRI-57 has landed, so enum fields (`status`, `conflictStatus`, `scanStatus`, …) are string-literal unions in the generated types: use those types (`components['schemas']['…']['status']`) and let tsc catch typos, never a hand-written union.
 - JSON fields are camelCase. Enum values are core-api's database literals (`conflict_review`, `review_needed`, `no-conflict`, `pi_slip_and_fall`). Never invent a frontend spelling.
 - **Absent, not null.** core-api omits null fields (`lsoNumber` for staff, `nextCursor` on the last page, `resolution` on an unresolved match). Lists that always exist come back as `[]`.
@@ -134,8 +141,8 @@ Checked against core-api `main` on 2026-12-11.
 
 - Firm users sign in with email and password through the Firebase JS SDK. core-api has no login endpoint. Accounts are created by an admin (core-api's `provisionUser`), with a temporary password; password change and reset are out of P0.
 - After sign-in, load `GET /auth/me` and keep it as the current user. It drives role checks and prefills the lawyer's name and LSO number.
-- A 401 can come at any time (revoked token, disabled user), and right after a Firebase sign-in when the account has no core-api user. On 401: sign out, clear the query cache, go to `/firm/login?next=<path>`.
-- Signing out clears every cached query (`queryClient.clear()`), so no client data stays in memory.
+- A 401 can come at any time (revoked token, disabled user), and right after a Firebase sign-in when the account has no core-api user. On 401: sign out, go to `/firm/login?next=<path>` (`ApiProvider` does the redirect; PRI-36 adds the Firebase sign-out there).
+- The sign-in page clears every cached query (`ApiProvider`, `queryClient.clear()` when the path is `/firm/login`), so no client data stays in memory after a 401 or a sign-out. Never clear the cache in the 401 handler itself: queries still on screen refetch at once, get another 401, and loop.
 - The `/firm` session check runs in the browser (the portal layout), not in middleware, because the token lives in the Firebase SDK.
 
 ## Public intake
@@ -171,7 +178,10 @@ Checked against core-api `main` on 2026-12-11.
 ## Testing
 
 - Unit tests (Vitest + Testing Library) next to the code, for every rule: gating, question-set visibility, error mapping, field-path mapping.
-- API mocks (MSW) are typed from the generated types, so a contract change breaks the mocks at compile time.
+- API mocks (MSW, `src/api/mocks/`) are typed from the generated types, so a contract change breaks the mocks at compile time. `handlers.ts` has one stateless handler per endpoint, answering with `fixtures.ts`; `handlers.test.ts` fails when an endpoint in `openapi/core-api.yml` has none. Add a handler when core-api adds an endpoint.
+  - Vitest starts the mock server for every test (`vitest.setup.ts`); a request with no handler fails the test. Override a handler for one test with `server.use(http.get(...))`; it is reset after each test.
+  - `NEXT_PUBLIC_API_MOCKING=on` runs the same handlers in the browser (`public/mockServiceWorker.js`), so `npm run dev` works without core-api. Never on in Production or Preview.
+  - MSW is v3: the unhandled-request option is `onUnhandledFrame`. `msw/browser` has no server build, so the worker loads through `next/dynamic` with `ssr: false` (`mocks/mock-gate.tsx`); don't import it from code that renders on the server. After upgrading msw, run `npx msw init public` to refresh the worker file.
 - Playwright (`tests/e2e/`) runs the intake-to-download flow against mocks in CI, and against staging before a release (PRI-51).
 - Test data is synthetic. Never paste real client data into fixtures, screenshots, or bug reports.
 - Accessibility: public pages meet WCAG 2.0 AA (AODA). Run axe in component tests for the form steps (PRI-50).

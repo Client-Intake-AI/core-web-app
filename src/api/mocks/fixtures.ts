@@ -1,0 +1,198 @@
+import type { components } from '../generated/core-api';
+
+// Synthetic data only: never paste real client data here. Typed from the generated schemas, so a contract change
+// breaks these at compile time.
+type Schemas = components['schemas'];
+
+const firm: Schemas['FirmSummary'] = { id: '00000000-0000-4000-8000-000000000001', name: 'Example Law LLP' };
+
+export const lawyer: Schemas['MeResponse'] = {
+	id: '00000000-0000-4000-8000-000000000101',
+	name: 'Avery Lawyer',
+	email: 'avery.lawyer@example.test',
+	role: 'lawyer',
+	firm,
+	lsoNumber: '12345P',
+};
+
+export const staff: Schemas['MeResponse'] = {
+	id: '00000000-0000-4000-8000-000000000102',
+	name: 'Sam Staff',
+	email: 'sam.staff@example.test',
+	role: 'staff',
+	firm,
+};
+
+export const users: Schemas['FirmUserView'][] = [
+	{ id: lawyer.id, name: lawyer.name, role: 'lawyer' },
+	{ id: staff.id, name: staff.name, role: 'staff' },
+];
+
+const conflictRecord: Schemas['ConflictRecordView'] = {
+	id: '00000000-0000-4000-8000-000000000301',
+	name: 'Example Property Management Inc.',
+	entityType: 'organization',
+	relationship: 'current_client',
+	fileNumber: 'EX-2026-014',
+	matterStatus: 'open',
+	dateOpened: '2026-01-15',
+	responsibleLawyer: lawyer.name,
+	aliases: ['EPM Inc.'],
+	createdBy: lawyer.id,
+	createdAt: '2026-01-15T14:00:00Z',
+	updatedAt: '2026-01-15T14:00:00Z',
+};
+
+export const conflictRecords: Schemas['ConflictRecordView'][] = [
+	conflictRecord,
+	{
+		id: '00000000-0000-4000-8000-000000000302',
+		name: 'Jordan Sample',
+		entityType: 'individual',
+		relationship: 'adverse_party',
+		aliases: [],
+		createdBy: staff.id,
+		createdAt: '2026-02-02T09:30:00Z',
+		updatedAt: '2026-02-02T09:30:00Z',
+	},
+];
+
+const draftId = '00000000-0000-4000-8000-000000000401';
+
+export const draftSummary: Schemas['DraftSummary'] = {
+	id: draftId,
+	version: 1,
+	status: 'completed',
+	createdAt: '2026-04-02T15:10:00Z',
+};
+
+export const submission: Schemas['SubmissionDetail'] = {
+	id: '00000000-0000-4000-8000-000000000201',
+	reference: '00000000-0000-4000-8000-000000000201',
+	matterType: 'pi_slip_and_fall',
+	status: 'drafted',
+	conflictStatus: 'resolved',
+	conflictCheckedAt: '2026-03-20T10:01:00Z',
+	recheckNeeded: false,
+	assignedTo: lawyer.id,
+	assigneeName: lawyer.name,
+	createdAt: '2026-03-20T10:00:00Z',
+	client: { name: 'Taylor Example', email: 'taylor.example@example.test', phone: '416-555-0100' },
+	answers: {
+		occurredOn: '2026-03-14',
+		narrative: 'I slipped on an icy walkway outside the entrance of a shopping plaza.',
+		opposingParties: ['Example Property Management Inc.'],
+		location: 'Front entrance of a shopping plaza, Toronto',
+		injuries: 'Fractured left wrist',
+		photosOrVideo: 'yes',
+	},
+	answersSchemaVersion: '2',
+	disclaimerAcknowledgedAt: '2026-03-20T10:00:00Z',
+	attachments: [
+		{
+			id: '00000000-0000-4000-8000-000000000501',
+			filename: 'walkway.jpg',
+			mime: 'image/jpeg',
+			size: 1_048_576,
+			scanStatus: 'clean',
+			category: 'photos',
+			createdAt: '2026-03-20T09:55:00Z',
+		},
+	],
+	conflictMatches: [
+		{
+			id: '00000000-0000-4000-8000-000000000601',
+			enteredName: 'Example Property Management Inc.',
+			matchedOn: 'name',
+			risk: 'exact',
+			record: {
+				id: conflictRecord.id,
+				name: conflictRecord.name,
+				relationship: conflictRecord.relationship,
+				fileNumber: conflictRecord.fileNumber,
+				matterStatus: conflictRecord.matterStatus,
+				responsibleLawyer: conflictRecord.responsibleLawyer,
+			},
+			resolution: 'consent',
+			resolvedBy: lawyer.id,
+			resolvedAt: '2026-03-21T11:00:00Z',
+			createdAt: '2026-03-20T10:01:00Z',
+		},
+	],
+	authorization: {
+		id: '00000000-0000-4000-8000-000000000701',
+		lawyerId: lawyer.id,
+		lawyerName: lawyer.name,
+		lsoNumber: '12345P',
+		createdAt: '2026-03-21T11:05:00Z',
+	},
+	drafts: [draftSummary],
+};
+
+export const submissionSummaries: Schemas['SubmissionSummary'][] = [
+	{
+		id: submission.id,
+		reference: submission.reference,
+		clientName: submission.client.name,
+		matterType: submission.matterType,
+		status: submission.status,
+		conflictStatus: submission.conflictStatus,
+		conflictCheckedAt: submission.conflictCheckedAt,
+		recheckNeeded: false,
+		assignedTo: lawyer.id,
+		assigneeName: lawyer.name,
+		createdAt: submission.createdAt,
+	},
+	{
+		id: '00000000-0000-4000-8000-000000000202',
+		reference: '00000000-0000-4000-8000-000000000202',
+		clientName: 'Morgan Sample',
+		matterType: 'pi_motor_vehicle',
+		status: 'new',
+		conflictStatus: 'clear',
+		conflictCheckedAt: '2026-04-01T08:31:00Z',
+		recheckNeeded: false,
+		createdAt: '2026-04-01T08:30:00Z',
+	},
+];
+
+// GET /drafts/:id puts core-api's DRAFT label at the top of `body` until the draft is certified.
+export const draft: Schemas['DraftDetail'] = {
+	...draftSummary,
+	submissionId: submission.id,
+	placeOfTrial: 'Toronto',
+	simplified: true,
+	model: 'example-model',
+	provider: 'example',
+	promptVersion: '1',
+	templateVersion: '1',
+	analysis: {
+		caseSummary: 'The plaintiff slipped on an icy walkway at a shopping plaza and fractured a wrist.',
+		relief: ['General damages', 'Special damages'],
+		materialFacts: ['The walkway was not salted on the morning of the fall.'],
+		causesOfAction: [
+			{
+				name: 'Occupiers’ liability',
+				elements: [
+					{ element: 'Occupier', status: 'supported', note: 'The defendant manages the plaza.' },
+					{ element: 'Breach of the standard of care', status: 'gap', note: 'Maintenance records not yet obtained.' },
+				],
+			},
+		],
+		limitationAssessment: 'Within two years of the fall; notice under the Occupiers’ Liability Act to confirm.',
+		gaps: ['Maintenance records'],
+	},
+	factsToObtain: ['Snow-clearing contractor and schedule'],
+	body: 'DRAFT: prepared with AI assistance for review by a licensed lawyer. Not certified. Not for filing.\n\nSTATEMENT OF CLAIM\n\n1. The plaintiff claims general damages.',
+};
+
+export const importPreview: Schemas['ConflictImportResponse'] = {
+	previewToken: '00000000-0000-4000-8000-000000000801',
+	expiresAt: '2026-04-02T16:00:00Z',
+	summary: { add: 1, update: 1, unchanged: 0, error: 1 },
+	rows: [
+		{ row: 2, outcome: 'add', name: 'Riley Sample' },
+		{ row: 3, outcome: 'update', name: conflictRecord.name, recordId: conflictRecord.id, changedFields: ['Notes'] },
+		{ row: 4, outcome: 'error', errors: [{ field: 'Relationship', message: 'Relationship is required' }] },
+	],
+};
