@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { piQuestionSetsV2 } from '@/question-sets/pi-v2';
 import type { Question } from '@/question-sets/question-set';
 
-import { isShown, shownAttachmentCategories } from './visibility';
+import { isShown, shownAttachmentCategories, shownItemLabels, visibilityAnnouncement } from './visibility';
 
 function question(matterType: 'pi_motor_vehicle' | 'pi_slip_and_fall', key: string): Question {
 	const found = piQuestionSetsV2[matterType].sections
@@ -67,5 +67,31 @@ describe('shownAttachmentCategories', () => {
 		expect(shown('yes')).toContain(category);
 		expect(shown('no')).not.toContain(category);
 		expect(shown('unsure')).not.toContain(category);
+	});
+});
+
+describe('shownItemLabels', () => {
+	const [fall] = piQuestionSetsV2.pi_slip_and_fall.sections;
+	if (!fall) throw new Error('No fall section');
+
+	it('lists the owner questions and the photo area only once their answers open them', () => {
+		const closed = shownItemLabels(fall, {});
+		const open = shownItemLabels(fall, { ownerInfoKnown: 'yes', photosOrVideo: 'yes' });
+
+		expect(closed).not.toContain("The property owner's name");
+		expect(closed).not.toContain('Upload area: Photos or video');
+		expect(open).toContain("The property owner's name");
+		expect(open).toContain('Their contact details');
+		expect(open).toContain('Upload area: Photos or video');
+	});
+});
+
+describe('visibilityAnnouncement', () => {
+	it('names what appeared and what disappeared', () => {
+		expect(visibilityAnnouncement(['A', 'B'], ['A', 'C', 'D'])).toBe('Now showing: C; D. No longer showing: B');
+	});
+
+	it('says nothing when nothing changed', () => {
+		expect(visibilityAnnouncement(['A'], ['A'])).toBe('');
 	});
 });

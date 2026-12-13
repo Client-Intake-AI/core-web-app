@@ -35,3 +35,24 @@ export function shownAttachmentCategories(questionSet: QuestionSet, answers: Ans
 				: [],
 		);
 }
+
+/** The labels of a section's shown questions and upload areas, in order: what appears and disappears as answers change. */
+export function shownItemLabels(section: Section, answers: Answers): string[] {
+	return shownQuestions(section, answers).flatMap((question) =>
+		'attachments' in question && question.attachments && isAreaShown(question.attachments, answers[question.key])
+			? [question.label, `Upload area: ${question.attachments.label}`]
+			: [question.label],
+	);
+}
+
+/** What a screen reader is told when questions or upload areas appear or disappear; '' when nothing did. */
+export function visibilityAnnouncement(before: readonly string[], after: readonly string[]): string {
+	const added = after.filter((label) => !before.includes(label));
+	const removed = before.filter((label) => !after.includes(label));
+	return [
+		added.length > 0 && `Now showing: ${added.join('; ')}`,
+		removed.length > 0 && `No longer showing: ${removed.join('; ')}`,
+	]
+		.filter(Boolean)
+		.join('. ');
+}

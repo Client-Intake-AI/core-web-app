@@ -23,6 +23,18 @@ export function ChoiceField({ name, label, hint, required, options }: ChoiceFiel
 	return (
 		<Field id={name} label={label} hint={hint} required={required} error={error} labelledBy>
 			<RadioGroup
+				// react-hook-form focuses a field through its ref (the first invalid one on Next): here, the chosen radio or the first.
+				ref={(group) => {
+					field.ref(
+						group && {
+							focus: () =>
+								(
+									group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+									group.querySelector<HTMLElement>('[role="radio"]')
+								)?.focus(),
+						},
+					);
+				}}
 				id={name}
 				value={typeof field.value === 'string' ? field.value : null}
 				onValueChange={(value) => field.onChange(value)}

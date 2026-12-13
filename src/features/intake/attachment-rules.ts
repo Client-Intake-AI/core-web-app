@@ -16,8 +16,16 @@ export function isAllowedType(type: string): type is AttachmentMimeType {
 	return (ALLOWED_TYPES as readonly string[]).includes(type);
 }
 
+// iPhones save photos as HEIC. Safari turns a photo picked from the photo library, or taken with the camera, into a JPEG
+// when the file input doesn't accept HEIC, so only a HEIC file picked from Files reaches the form (its type can be
+// blank on browsers that don't know HEIC, hence the extension check too).
+const HEIC = /^image\/hei[cf](-sequence)?$/;
+const HEIC_NAME = /\.hei[cf]$/i;
+
 /** Why core-api would refuse this file, checked before anything is sent; undefined when it can be uploaded. */
 export function fileProblem(file: File): string | undefined {
+	if (HEIC.test(file.type) || HEIC_NAME.test(file.name))
+		return `${file.name} is an iPhone photo in HEIC format, which we can't accept. Attach it from "Photo Library" or "Take Photo" instead of "Choose File": your iPhone then sends it as a JPEG.`;
 	if (!isAllowedType(file.type)) return `${file.name} isn't a PDF, JPEG, or PNG file.`;
 	if (file.size === 0) return `${file.name} is empty.`;
 	if (file.size > MAX_ATTACHMENT_BYTES) return `${file.name} is larger than 20 MB.`;

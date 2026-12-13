@@ -199,7 +199,7 @@ describe('IntakeForm attachments', () => {
 		);
 	});
 
-	it('rejects other types (HEIC) and files over 20 MB before uploading, with a clear message', async () => {
+	it('rejects iPhone HEIC photos and files over 20 MB before uploading, with a clear message', async () => {
 		const { user } = setup();
 		await startFall(user);
 		await toInjuries(user);
@@ -210,7 +210,7 @@ describe('IntakeForm attachments', () => {
 		fireEvent.drop(area('Medical documents'), { dataTransfer: { files: [heic, large] } });
 
 		const alert = within(area('Medical documents')).getByRole('alert');
-		expect(alert).toHaveTextContent("IMG_0001.heic isn't a PDF, JPEG, or PNG file.");
+		expect(alert).toHaveTextContent('IMG_0001.heic is an iPhone photo in HEIC format');
 		expect(alert).toHaveTextContent('scan.pdf is larger than 20 MB.');
 		expect(fileList('Medical documents')).not.toBeInTheDocument();
 		expect(uploadRequests()).toHaveLength(0);

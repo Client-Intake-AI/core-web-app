@@ -76,7 +76,7 @@ export function ReviewStep({ values, matterType }: { values: IntakeFormValues; m
 						{rows.map((row) => (
 							<div key={row.label}>
 								<dt className="text-muted-foreground">{row.label}</dt>
-								<dd className="whitespace-pre-wrap">{row.value}</dd>
+								<dd className="wrap-anywhere whitespace-pre-wrap">{row.value}</dd>
 							</div>
 						))}
 					</dl>
