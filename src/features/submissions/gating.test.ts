@@ -129,6 +129,39 @@ describe('gateActions', () => {
 			reason: 'Certify the draft before download',
 		});
 	});
+
+	describe('for one draft version (the draft page)', () => {
+		const older = { ...draftSummary, id: 'older', version: 1 };
+		const newest = { ...draftSummary, id: 'newest', version: 2 };
+
+		it('allows certify on the newest completed version only', () => {
+			const drafted = ready('drafted', { drafts: [newest, older] });
+			expect(gateActions(drafted, lawyer, newest.id).certify.enabled).toBe(true);
+			expect(gateActions(drafted, lawyer, older.id).certify).toEqual({
+				enabled: false,
+				reason: 'Only the newest version can be certified',
+			});
+		});
+
+		it('refuses certify on a newest version that isn’t completed', () => {
+			const running = { ...newest, status: 'running' as const };
+			expect(gateActions(ready('drafted', { drafts: [running, older] }), lawyer, running.id).certify).toEqual({
+				enabled: false,
+				reason: 'Wait for the newest draft to finish',
+			});
+		});
+
+		it('allows download of the certified version only', () => {
+			const certified = ready('certified', {
+				drafts: [newest, { ...older, certifiedAt: '2026-04-03T09:00:00Z' }],
+			});
+			expect(gateActions(certified, staff, older.id).download.enabled).toBe(true);
+			expect(gateActions(certified, staff, newest.id).download).toEqual({
+				enabled: false,
+				reason: 'Only the certified version can be downloaded',
+			});
+		});
+	});
 });
 
 describe('showsGatedActions', () => {

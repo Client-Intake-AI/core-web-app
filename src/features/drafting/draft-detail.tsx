@@ -24,9 +24,18 @@ const dateFormat = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeS
 /**
  * One draft version (`GET /drafts/:id`), firm portal only. While it is generating the page polls, so the user can
  * leave and come back; once completed it shows the Form 14A text, the facts to obtain, and the analysis, inside the
- * DRAFT label until a lawyer certifies it. Draft text is client data: never log it.
+ * DRAFT label until a lawyer certifies it. `actions` (certify and download, from the route) show above the draft.
+ * Draft text is client data: never log it.
  */
-export function DraftDetail({ submissionId, draftId }: { submissionId: string; draftId: string }) {
+export function DraftDetail({
+	submissionId,
+	draftId,
+	actions,
+}: {
+	submissionId: string;
+	draftId: string;
+	actions?: React.ReactNode;
+}) {
 	const query = useQuery(draftQuery(draftId));
 	const submissionPath = `/firm/submissions/${submissionId}`;
 
@@ -38,6 +47,7 @@ export function DraftDetail({ submissionId, draftId }: { submissionId: string; d
 			>
 				Back to the submission
 			</Link>
+			{actions}
 			<div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
 				{query.isPending && (
 					<div role="status" aria-label="Loading draft" className="flex flex-col gap-3">

@@ -10,6 +10,8 @@ type GatedButtonProps = {
 	gate: Gate;
 	children: React.ReactNode;
 	onClick?: () => void;
+	/** Disables an enabled action while its request is in flight. */
+	busy?: boolean;
 	'aria-label'?: string;
 };
 
@@ -18,13 +20,13 @@ type GatedButtonProps = {
  * button with `aria-describedby`: a disabled button can't be focused or hovered, so a tooltip would hide the reason
  * from keyboard and screen reader users.
  */
-export function GatedButton({ gate, children, onClick, 'aria-label': ariaLabel }: GatedButtonProps) {
+export function GatedButton({ gate, children, onClick, busy, 'aria-label': ariaLabel }: GatedButtonProps) {
 	const reasonId = useId();
 	return (
 		<div className="flex flex-col items-start gap-1">
 			<Button
 				variant="outline"
-				disabled={!gate.enabled}
+				disabled={!gate.enabled || busy}
 				aria-label={ariaLabel}
 				aria-describedby={gate.enabled ? undefined : reasonId}
 				onClick={onClick}
