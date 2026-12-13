@@ -11,8 +11,9 @@ import {
 	staff,
 	submission as submissionFixture,
 } from '@/api/mocks/fixtures';
+import { emulatorFirebaseConfig } from '@/lib/firebase-config';
 
-import { API_URL, appEnv, AUTH_EMULATOR_URL, STORAGE_URL } from './e2e-env';
+import { API_URL, AUTH_EMULATOR_URL, STORAGE_URL } from './e2e-env';
 
 type Schemas = components['schemas'];
 type Submission = Schemas['SubmissionDetail'];
@@ -637,7 +638,7 @@ function parseJson(request: Request): unknown {
 function idToken(user: User): string {
 	const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 	const issuedAt = Math.floor(Date.now() / 1000);
-	const projectId = appEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+	const { projectId } = emulatorFirebaseConfig;
 	const claims = {
 		iss: `https://securetoken.google.com/${projectId}`,
 		aud: projectId,
