@@ -172,7 +172,7 @@ describe('SubmissionDetail', () => {
 		expect(actions.getByRole('button', { name: 'Certify' })).toBeEnabled();
 		expect(actions.getByRole('button', { name: 'Authorize' })).toBeDisabled();
 		expect(actions.getByRole('button', { name: 'Authorize' })).toHaveAccessibleDescription('Already authorized');
-		expect(actions.getByRole('button', { name: 'Download' })).toHaveAccessibleDescription(
+		expect(actions.getByRole('button', { name: 'Download DOCX' })).toHaveAccessibleDescription(
 			'Certify the draft before download',
 		);
 	});

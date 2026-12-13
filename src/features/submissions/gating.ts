@@ -48,17 +48,22 @@ function statusReason(action: GatedAction, status: Status): string {
 }
 
 // Certify takes only the newest version, once it has completed (core-api's `latestCompletedDraftOnly`).
-// `drafts` is newest first.
-function newestDraftProblem(submission: Submission): string | undefined {
+// `drafts` is newest first. `draftId` is the version on screen, if any; without one, certify targets the newest.
+function newestDraftProblem(submission: Submission, draftId: string | undefined): string | undefined {
 	const newest = submission.drafts[0];
 	if (!newest) return 'Generate a draft first';
+	if (draftId && newest.id !== draftId) return 'Only the newest version can be certified';
 	if (newest.status === 'queued' || newest.status === 'running') return 'Wait for the newest draft to finish';
 	if (newest.status === 'failed') return 'The newest draft failed: generate it again';
 	return undefined;
 }
 
 // The 422 preconditions of each action that depend on stored state (core-api's `Preconditions`).
-function preconditionProblem(action: GatedAction, submission: Submission): string | undefined {
+function preconditionProblem(
+	action: GatedAction,
+	submission: Submission,
+	draftId: string | undefined,
+): string | undefined {
 	switch (action) {
 		case 'authorize': {
 			if (submission.conflictStatus === 'pending') return 'Wait for the conflict check to finish';
@@ -69,35 +74,43 @@ function preconditionProblem(action: GatedAction, submission: Submission): strin
 		case 'generateDraft':
 			return submission.authorization ? undefined : 'Authorize the submission first';
 		case 'download':
+			// core-api's `draftCertified`: only the certified version downloads.
+			if (draftId) {
+				const certified = submission.drafts.some((draft) => draft.id === draftId && draft.certifiedAt);
+				return certified ? undefined : 'Only the certified version can be downloaded';
+			}
 			return submission.drafts.some((draft) => draft.certifiedAt) ? undefined : 'Certify the draft before download';
 		default:
 			return undefined;
 	}
 }
 
-function gate(action: GatedAction, submission: Submission, user: User): Gate {
+function gate(action: GatedAction, submission: Submission, user: User, draftId: string | undefined): Gate {
 	// The same checks, in the same order, as core-api's GatedEndpointGuard, so the reason shown is the error it would
 	// return: role (403) → status (409) → newest completed draft (409) → decline (409) → preconditions (422).
 	if (lawyerOnly.has(action) && user.role !== 'lawyer') return disabled('Only a lawyer can do this');
 	if (!allowedStatuses[action].includes(submission.status)) return disabled(statusReason(action, submission.status));
-	const draftProblem = action === 'certify' ? newestDraftProblem(submission) : undefined;
+	const draftProblem = action === 'certify' ? newestDraftProblem(submission, draftId) : undefined;
 	if (draftProblem) return disabled(draftProblem);
 	const declined = submission.conflictMatches.some((match) => !match.supersededAt && match.resolution === 'decline');
 	if (declined) return disabled('A conflict was resolved as decline');
-	const problem = preconditionProblem(action, submission);
+	const problem = preconditionProblem(action, submission, draftId);
 	return problem ? disabled(problem) : enabled;
 }
 
 /**
  * Which gated actions the user can take on the submission, each with the reason when not. core-api stays the source of
  * truth: an action shown as enabled can still be refused (a 403, 409, or 422 shows its reason and refetches).
+ *
+ * `draftId` is the draft version on screen (the draft page): certify and download then gate that version, as
+ * core-api does for the draft in their path. Without it they target the newest and the certified version.
  */
-export function gateActions(submission: Submission, user: User): Record<GatedAction, Gate> {
+export function gateActions(submission: Submission, user: User, draftId?: string): Record<GatedAction, Gate> {
 	return {
-		resolve: gate('resolve', submission, user),
-		authorize: gate('authorize', submission, user),
-		generateDraft: gate('generateDraft', submission, user),
-		certify: gate('certify', submission, user),
-		download: gate('download', submission, user),
+		resolve: gate('resolve', submission, user, draftId),
+		authorize: gate('authorize', submission, user, draftId),
+		generateDraft: gate('generateDraft', submission, user, draftId),
+		certify: gate('certify', submission, user, draftId),
+		download: gate('download', submission, user, draftId),
 	};
 }
