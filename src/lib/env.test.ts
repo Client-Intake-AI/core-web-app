@@ -6,9 +6,6 @@ const required = {
 	NEXT_PUBLIC_API_BASE_URL: 'https://api.example.test',
 	NEXT_PUBLIC_CAPTCHA_PROVIDER: 'turnstile',
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: 'site-key',
-	NEXT_PUBLIC_FIREBASE_API_KEY: 'web-api-key',
-	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
-	NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'example',
 };
 const valid = { ...required, NEXT_PUBLIC_API_MOCKING: 'off', NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: undefined };
 

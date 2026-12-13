@@ -13,9 +13,6 @@ const envSchema = z.object({
 	// `test` is a stand-in checkbox that sends core-api's test token: local development only.
 	NEXT_PUBLIC_CAPTCHA_PROVIDER: z.enum(['turnstile', 'hcaptcha', 'recaptcha', 'test']),
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: z.string().min(1),
-	NEXT_PUBLIC_FIREBASE_API_KEY: z.string().min(1),
-	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: z.string().min(1),
-	NEXT_PUBLIC_FIREBASE_PROJECT_ID: z.string().min(1),
 	// Local development only: the Firebase Auth emulator's URL (core-api's docker compose). Blank means real Firebase.
 	NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: z
 		.union([z.literal(''), z.url({ protocol: /^https?$/ })])
@@ -38,8 +35,5 @@ export const env = parseEnv({
 	NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING,
 	NEXT_PUBLIC_CAPTCHA_PROVIDER: process.env.NEXT_PUBLIC_CAPTCHA_PROVIDER,
 	NEXT_PUBLIC_CAPTCHA_SITE_KEY: process.env.NEXT_PUBLIC_CAPTCHA_SITE_KEY,
-	NEXT_PUBLIC_FIREBASE_API_KEY: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-	NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
 	NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL,
 });

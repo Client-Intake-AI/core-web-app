@@ -1,12 +1,12 @@
+import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { emulatorFirebaseConfig, firebaseConfig } from '@/lib/firebase-config';
 
 import { createFirebaseAuthClient } from './firebase-auth-client';
 
 const env = vi.hoisted(() => ({
-	NEXT_PUBLIC_FIREBASE_API_KEY: 'demo-api-key',
-	NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'localhost',
-	NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'demo-core-api',
 	NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: undefined as string | undefined,
 }));
 vi.mock('@/lib/env', () => ({ env }));
@@ -66,5 +66,14 @@ describe('createFirebaseAuthClient', () => {
 		await createFirebaseAuthClient().getIdToken();
 
 		expect(connectAuthEmulator).toHaveBeenCalledWith(auth, 'http://localhost:9099', { disableWarnings: true });
+	});
+
+	it("uses the project's config, or the emulator's demo project when the emulator is set", async () => {
+		await createFirebaseAuthClient().getIdToken();
+		expect(initializeApp).toHaveBeenLastCalledWith(firebaseConfig);
+
+		env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL = 'http://localhost:9099';
+		await createFirebaseAuthClient().getIdToken();
+		expect(initializeApp).toHaveBeenLastCalledWith(emulatorFirebaseConfig);
 	});
 });

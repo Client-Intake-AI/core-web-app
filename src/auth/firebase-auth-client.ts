@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 
 import { env } from '@/lib/env';
+import { emulatorFirebaseConfig, firebaseConfig } from '@/lib/firebase-config';
 
 import type { AuthClient } from './auth-client';
 
@@ -18,14 +19,8 @@ export function createFirebaseAuthClient(): AuthClient {
 	// Started on first use, in the browser: never while Next.js renders on the server.
 	function firebaseAuth(): Auth {
 		if (!auth) {
-			auth = getAuth(
-				initializeApp({
-					apiKey: env.NEXT_PUBLIC_FIREBASE_API_KEY,
-					authDomain: env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-					projectId: env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-				}),
-			);
 			const emulatorUrl = env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL;
+			auth = getAuth(initializeApp(emulatorUrl ? emulatorFirebaseConfig : firebaseConfig));
 			if (emulatorUrl) connectAuthEmulator(auth, emulatorUrl, { disableWarnings: true });
 		}
 		return auth;
