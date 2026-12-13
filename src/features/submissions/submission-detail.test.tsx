@@ -15,6 +15,8 @@ import { openUrl } from './open-url';
 import { SubmissionDetail } from './submission-detail';
 
 vi.mock('./open-url', () => ({ openUrl: vi.fn() }));
+// The generate dialog opens the new draft's page with the router.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 type Schemas = components['schemas'];
 type Submission = Schemas['SubmissionDetail'];

@@ -12,6 +12,9 @@ import { CurrentUserContext } from '@/auth/current-user';
 
 import { SubmissionDetail } from './submission-detail';
 
+// The generate dialog opens the new draft's page with the router.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 type Schemas = components['schemas'];
 type Submission = Schemas['SubmissionDetail'];
 type Match = Submission['conflictMatches'][number];

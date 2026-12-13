@@ -13,6 +13,9 @@ import { Toaster } from '@/components/ui/sonner';
 
 import { SubmissionDetail } from './submission-detail';
 
+// The generate dialog opens the new draft's page with the router.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 type Schemas = components['schemas'];
 type Submission = Schemas['SubmissionDetail'];
 

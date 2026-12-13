@@ -296,10 +296,11 @@ export const draft: Schemas['DraftDetail'] = {
 			},
 		],
 		limitationAssessment: 'Within two years of the fall; notice under the Occupiers’ Liability Act to confirm.',
-		gaps: ['Maintenance records'],
+		gaps: ['Snow-clearing contractor and schedule'],
 	},
+	// The gaps, each a bracketed placeholder in `body` (core-api guarantees it).
 	factsToObtain: ['Snow-clearing contractor and schedule'],
-	body: 'DRAFT: prepared with AI assistance for review by a licensed lawyer. Not certified. Not for filing.\n\nSTATEMENT OF CLAIM\n\n1. The plaintiff claims general damages.',
+	body: 'DRAFT: prepared with AI assistance for review by a licensed lawyer. Not certified. Not for filing.\n\nSTATEMENT OF CLAIM\n\n1. The plaintiff claims general damages [AMOUNT TO BE CONFIRMED].\n\n2. On [DATE TO BE CONFIRMED] the walkway was not salted. [FACT TO OBTAIN: Snow-clearing contractor and schedule]',
 };
 
 export const importPreview: Schemas['ConflictImportResponse'] = {
