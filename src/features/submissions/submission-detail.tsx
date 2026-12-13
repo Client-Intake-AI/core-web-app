@@ -103,7 +103,7 @@ function SubmissionView({ submission }: { submission: Submission }) {
 				submission={submission}
 				resolve={showsGatedActions(submission.status) ? gates.resolve : undefined}
 			/>
-			<DraftsSection drafts={submission.drafts} />
+			<DraftsSection submissionId={submission.id} drafts={submission.drafts} />
 		</article>
 	);
 }
