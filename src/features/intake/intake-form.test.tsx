@@ -157,6 +157,61 @@ describe('IntakeForm', () => {
 		expect(area('Photos or video')).toBeInTheDocument();
 	});
 
+	const announcement = () => screen.getByRole('status');
+
+	it('announces the owner questions as they appear and disappear, keeping focus on the answer', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A slip and fall');
+		const ownerQuestion = 'Do you have the information of the owner of the property?';
+		const radio = (name: string) =>
+			within(screen.getByRole('radiogroup', { name: ownerQuestion })).getByRole('radio', { name });
+		expect(announcement()).toHaveTextContent('');
+
+		await choose(user, ownerQuestion, 'Yes');
+		expect(announcement()).toHaveTextContent("Now showing: The property owner's name; Their contact details");
+		expect(radio('Yes')).toHaveFocus();
+
+		await choose(user, ownerQuestion, 'No');
+		expect(announcement()).toHaveTextContent("No longer showing: The property owner's name; Their contact details");
+		expect(radio('No')).toHaveFocus();
+	});
+
+	it('announces the police report area appearing, keeping focus on the answer', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+		const question = 'Was a police report filed? If so, attach it here';
+
+		await choose(user, question, 'Yes');
+		expect(announcement()).toHaveTextContent('Now showing: Upload area: The police report');
+		expect(
+			within(screen.getByRole('radiogroup', { name: question })).getByRole('radio', { name: 'Yes' }),
+		).toHaveFocus();
+	});
+
+	it('announces the traffic-light question disappearing while the client types, without moving focus', async () => {
+		const { user } = setup();
+		await startMatter(user, 'A motor vehicle collision');
+
+		await user.type(textbox('What happened?'), 'The light was green for me.');
+
+		expect(announcement()).toHaveTextContent(
+			'No longer showing: Were there traffic lights or signs? What did they show?',
+		);
+		expect(textbox('What happened?')).toHaveFocus();
+	});
+
+	it('moves focus to an unanswered choice question when Next finds it missing', async () => {
+		const { user } = setup();
+		await user.type(textbox('Your full name'), 'Test Client');
+		await user.type(textbox('Email address'), 'client@example.com');
+		await next(user);
+
+		await next(user);
+
+		expect(screen.getByRole('radio', { name: 'A motor vehicle collision' })).toHaveFocus();
+		expect(screen.getByRole('radiogroup', { name: 'Kind of incident' })).toHaveAttribute('aria-invalid', 'true');
+	});
+
 	it('keeps answers when moving back and forth between steps', async () => {
 		const { user } = setup();
 		await startMatter(user, 'A motor vehicle collision');
@@ -233,6 +288,30 @@ describe('IntakeForm', () => {
 		expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
 		expect(textbox("The driver's name")).toHaveAttribute('aria-invalid', 'true');
 		expect(textbox("The driver's name")).toHaveAccessibleDescription('Must be at most 200 characters');
+	});
+
+	it('announces several server field errors together and focuses the first one on the page', async () => {
+		const { user, onSubmit } = setup();
+		onSubmit.mockRejectedValue(
+			new ApiError({
+				status: 422,
+				code: 'VALIDATION_FAILED',
+				message: 'Validation failed',
+				fields: [
+					{ field: 'answers.location', message: 'must be at most 2000 characters' },
+					{ field: 'answers.occurredOn', message: 'must not be blank' },
+					{ field: 'answers.injuries', message: 'must not be blank' },
+				],
+			}),
+		);
+		await fillToReview(user);
+		await completeCaptchaAndSubmit(user);
+
+		expect(heading('About the fall')).toBeInTheDocument();
+		expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
+		expect(textbox('When did this happen?')).toHaveFocus();
+		expect(textbox('When did this happen?')).toHaveAccessibleDescription(/Must not be blank/);
+		expect(textbox('Where exactly did you fall?')).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it("doesn't send the intake until the CAPTCHA is completed", async () => {

@@ -94,6 +94,46 @@ describe('CaseReview', () => {
 		expect(screen.getByRole('heading', formStart)).toBeInTheDocument();
 	});
 
+	it('can be finished with the keyboard only, CAPTCHA included', async () => {
+		const user = userEvent.setup();
+		render(<CaseReview />);
+		const textbox = (name: string) => screen.getByRole('textbox', { name });
+		const radio = (name: string) => screen.getByRole('radio', { name });
+		const button = (name: string) => screen.getByRole('button', { name });
+		/** Presses Tab until `element` has focus: it fails if Tab never reaches it. */
+		async function tabTo(element: HTMLElement) {
+			for (let presses = 0; presses < 40 && document.activeElement !== element; presses++) await user.tab();
+			expect(element).toHaveFocus();
+		}
+		async function typeInto(name: string, text: string) {
+			await tabTo(textbox(name));
+			await user.keyboard(text);
+		}
+		async function press(element: HTMLElement, key: string) {
+			await tabTo(element);
+			await user.keyboard(key);
+		}
+
+		await press(screen.getByRole('checkbox', { name: disclaimer.acknowledgement }), ' ');
+		await press(button('Continue'), '{Enter}');
+		await typeInto('Your full name', 'Test Client');
+		await typeInto('Email address', 'client@example.com');
+		await press(button('Next'), '{Enter}');
+		await press(radio('A motor vehicle collision'), '{ArrowDown}');
+		expect(radio('A slip and fall')).toBeChecked();
+		await press(button('Next'), '{Enter}');
+		await typeInto('When did this happen?', 'Last week');
+		await typeInto('What happened?', 'I slipped on a wet floor near the entrance.');
+		await typeInto('Where exactly did you fall?', 'Store entrance');
+		await press(button('Next'), '{Enter}');
+		await typeInto('How would you best describe your injuries?', 'Sprained wrist');
+		await press(button('Next'), '{Enter}');
+		await press(screen.getByRole('checkbox', { name: /not a robot/ }), ' ');
+		await press(button('Submit'), '{Enter}');
+
+		expect(await screen.findByRole('heading', { name: 'Thank you' })).toBeInTheDocument();
+	});
+
 	it('sends the completed form with the CAPTCHA token to core-api and shows the confirmation', async () => {
 		let sent: components['schemas']['IntakeRequest'] | undefined;
 		let token: string | null = null;

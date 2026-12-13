@@ -48,7 +48,8 @@ export function AttachmentArea({ area }: { area: AttachmentAreaConfig }) {
 			role="group"
 			aria-label={area.label}
 			aria-describedby={hintId}
-			className="flex flex-col gap-3 rounded-xl border border-dashed border-input p-4 text-sm"
+			// File names can be long with no spaces (camera names): wrap them anywhere so a phone never scrolls sideways.
+			className="flex flex-col gap-3 rounded-xl border border-dashed border-input p-4 text-sm wrap-anywhere"
 			onDragOver={(event) => event.preventDefault()}
 			onDrop={drop}
 		>
@@ -78,12 +79,15 @@ export function AttachmentArea({ area }: { area: AttachmentAreaConfig }) {
 				/>
 			</div>
 
+			{/* The alert wraps the list: a list with role="alert" is no longer a list to screen readers. */}
 			{problems.length > 0 && (
-				<ul role="alert" className="flex flex-col gap-1 text-destructive">
-					{problems.map((problem) => (
-						<li key={problem}>{problem}</li>
-					))}
-				</ul>
+				<div role="alert">
+					<ul className="flex flex-col gap-1 text-destructive">
+						{problems.map((problem) => (
+							<li key={problem}>{problem}</li>
+						))}
+					</ul>
+				</div>
 			)}
 
 			{attachments.length > 0 && (

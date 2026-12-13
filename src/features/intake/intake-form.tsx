@@ -32,6 +32,16 @@ const stepResolver: Resolver<IntakeFormValues, number> = (values, stepIndex = 0,
 	return resolve(values, stepIndex, options);
 };
 
+/** Focuses the form's first field marked invalid (a radio group's first radio); false when there is none. */
+function focusFirstInvalid(form: HTMLFormElement | null): boolean {
+	const invalid = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+	if (!invalid) return false;
+	const target =
+		invalid.getAttribute('role') === 'radiogroup' ? invalid.querySelector<HTMLElement>('[role="radio"]') : invalid;
+	target?.focus();
+	return true;
+}
+
 const ATTACHMENT_REFUSED = "This file couldn't be attached to your request. Retry to upload it again.";
 // core-api reports a refused attachment (expired, unknown, or repeated) as `attachmentIds[i]`.
 const ATTACHMENT_FIELD = /^attachmentIds\[(\d+)\]$/;
@@ -48,7 +58,12 @@ export function IntakeForm({
 }: {
 	onSubmit: (request: IntakeRequest, captchaToken: string) => Promise<void>;
 }) {
-	const [stepIndex, setStepIndex] = useState(0);
+	// Where focus goes on arriving at a step: its heading, or (after core-api refused answers) the first field with an error.
+	const [{ stepIndex, focus }, setPosition] = useState<{ stepIndex: number; focus: 'heading' | 'firstError' }>({
+		stepIndex: 0,
+		focus: 'heading',
+	});
+	const setStepIndex = (index: number) => setPosition({ stepIndex: index, focus: 'heading' });
 	const [submitError, setSubmitError] = useState<unknown>();
 	// A new key remounts the CAPTCHA, which resets it and clears the token.
 	const [captchaKey, setCaptchaKey] = useState(0);
@@ -77,11 +92,14 @@ export function IntakeForm({
 		);
 	}, [answers, removeWhere]);
 
-	// Move focus to the new step's heading, so keyboard and screen reader users start at the top of it.
+	// Move focus to the new step's heading, so keyboard and screen reader users start at the top of it; after core-api
+	// refused some answers, to the first field with an error instead, whose label and error are then read out.
+	const formRef = useRef<HTMLFormElement>(null);
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
+		if (focus === 'firstError' && focusFirstInvalid(formRef.current)) return;
 		headingRef.current?.focus();
-	}, [stepIndex]);
+	}, [stepIndex, focus]);
 
 	async function goNext(event: FormEvent) {
 		event.preventDefault();
@@ -125,13 +143,14 @@ export function IntakeForm({
 		const errorSteps = [...fieldErrors.map(({ name }) => stepIndexOf(steps, name)), ...refusedAreas].filter(
 			(index) => index >= 0,
 		);
-		if (errorSteps.length > 0) setStepIndex(Math.min(...errorSteps));
+		if (errorSteps.length > 0) setPosition({ stepIndex: Math.min(...errorSteps), focus: 'firstError' });
 	}
 
 	return (
 		<FormProvider {...form}>
 			<AttachmentsContext value={attachments}>
 				<form
+					ref={formRef}
 					noValidate
 					onSubmit={step.kind === 'review' ? submit : goNext}
 					aria-labelledby="intake-step-title"

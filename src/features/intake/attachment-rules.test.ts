@@ -18,11 +18,20 @@ describe('fileProblem', () => {
 	});
 
 	it.each([
-		['IMG_0001.heic', 'image/heic'],
 		['notes.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
 		['unknown', ''],
 	])('refuses %s, which is not a PDF, JPEG, or PNG', (name, type) => {
 		expect(fileProblem(file(name, type))).toBe(`${name} isn't a PDF, JPEG, or PNG file.`);
+	});
+
+	it.each([
+		['IMG_0001.HEIC', 'image/heic'],
+		['IMG_0002.heif', 'image/heif'],
+		['IMG_0003.heic', ''],
+	])('tells an iPhone user how to attach %s (%s) as a JPEG instead', (name, type) => {
+		expect(fileProblem(file(name, type))).toBe(
+			`${name} is an iPhone photo in HEIC format, which we can't accept. Attach it from "Photo Library" or "Take Photo" instead of "Choose File": your iPhone then sends it as a JPEG.`,
+		);
 	});
 
 	it('accepts exactly 20 MB and refuses anything larger', () => {
@@ -53,9 +62,9 @@ describe('checkNewFiles', () => {
 	});
 
 	it("doesn't count a refused file toward the limit", () => {
-		const { accepted, problems } = checkNewFiles([file('a.heic', 'image/heic'), ...pdfs(1)], 9);
+		const { accepted, problems } = checkNewFiles([file('notes.txt', 'text/plain'), ...pdfs(1)], 9);
 
 		expect(accepted.map((f) => f.name)).toEqual(['file-0.pdf']);
-		expect(problems).toEqual(["a.heic isn't a PDF, JPEG, or PNG file."]);
+		expect(problems).toEqual(["notes.txt isn't a PDF, JPEG, or PNG file."]);
 	});
 });
