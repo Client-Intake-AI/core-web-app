@@ -6,7 +6,7 @@ Conventions and rules for contributors are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Stack
 
-Next.js (App Router), React, TypeScript, Tailwind CSS 4, shadcn/ui (Base UI), Vitest. Hosted on Vercel.
+Next.js (App Router), React, TypeScript, Tailwind CSS 4, shadcn/ui (Base UI), Vitest, Playwright. Hosted on Vercel.
 
 ## Getting started
 
@@ -24,15 +24,16 @@ For a local backend, run core-api with its `docker compose` setup and set its `C
 
 ## Scripts
 
-| Script                 | What it does                                                        |
-| ---------------------- | ------------------------------------------------------------------- |
-| `npm run dev`          | Dev server                                                          |
-| `npm run build`        | Production build (validates the env variables)                      |
-| `npm run check`        | Everything CI's Check job runs: tsc, ESLint, Prettier, Vitest, knip |
-| `npm test`             | Unit tests                                                          |
-| `npm run format`       | Format with Prettier                                                |
-| `npm run api:generate` | Regenerate `src/api/generated/` from `openapi/core-api.yml`         |
-| `npm run api:sync`     | Copy core-api's spec from its `main`, then regenerate               |
+| Script                 | What it does                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `npm run dev`          | Dev server                                                                     |
+| `npm run build`        | Production build (validates the env variables)                                 |
+| `npm run check`        | Everything CI's Check job runs: tsc, ESLint, Prettier, Vitest, knip            |
+| `npm test`             | Unit tests                                                                     |
+| `npm run e2e`          | End-to-end tests (Playwright): builds the app, runs it against a fake core-api |
+| `npm run format`       | Format with Prettier                                                           |
+| `npm run api:generate` | Regenerate `src/api/generated/` from `openapi/core-api.yml`                    |
+| `npm run api:sync`     | Copy core-api's spec from its `main`, then regenerate                          |
 
 ## Environment variables
 
@@ -58,4 +59,4 @@ One-time setup in the Vercel dashboard:
 3. Turn on **Deployment Protection** for previews.
 4. Add the production domain to core-api's `CORS_ALLOWED_ORIGINS` and to the attachment bucket's CORS (`PUT`, `GET`); see core-api PRI-16. Preview URLs change on every deploy, so the non-production core-api must allow them some other way (for example a fixed preview domain).
 
-In GitHub, make the CI jobs **Check** and **API contract** required status checks on `main`, so a failing PR can't merge.
+In GitHub, make the CI jobs **Check**, **API contract**, and **E2E** required status checks on `main`, so a failing PR can't merge.

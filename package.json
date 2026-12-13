@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "knip": "knip",
+    "e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run knip",
     "api:generate": "openapi-typescript openapi/core-api.yml -o src/api/generated/core-api.ts",
     "api:sync": "curl -fsSL https://raw.githubusercontent.com/Client-Intake-AI/core-api/main/openapi/core-api.yml -o openapi/core-api.yml && npm run api:generate"
@@ -41,6 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
