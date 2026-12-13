@@ -1,0 +1,681 @@
+import { randomUUID } from 'node:crypto';
+
+import type { BrowserContext, Request, Route } from '@playwright/test';
+
+import type { components } from '@/api/generated/core-api';
+import {
+	conflictRecords,
+	draft as draftContent,
+	importPreview,
+	lawyer,
+	staff,
+	submission as submissionFixture,
+} from '@/api/mocks/fixtures';
+
+import { API_URL, appEnv, AUTH_EMULATOR_URL, STORAGE_URL } from './e2e-env';
+
+type Schemas = components['schemas'];
+type Submission = Schemas['SubmissionDetail'];
+type Status = Submission['status'];
+type Match = Submission['conflictMatches'][number];
+type Draft = Schemas['DraftSummary'];
+type User = Schemas['MeResponse'];
+
+/** core-api's test CAPTCHA provider accepts only this token (the `test` widget sends it). */
+const TEST_CAPTCHA_TOKEN = 'test-captcha-pass';
+
+const firmUsers: readonly User[] = [lawyer, staff];
+
+type Reply = { status: number; body?: unknown; headers?: Record<string, string>; binary?: Buffer };
+type Call<Body = unknown> = {
+	user: User | undefined;
+	params: Record<string, string>;
+	query: URLSearchParams;
+	body: Body;
+};
+type Handler = (call: Call) => Reply;
+
+const json = (body: unknown, status = 200): Reply => ({ status, body });
+const error = (status: number, code: string, message: string, fields?: Schemas['FieldError'][]): Reply => ({
+	status,
+	body: { error: { code, message, fields } } satisfies Schemas['ErrorResponse'],
+});
+const now = () => new Date().toISOString();
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// The status-to-action matrix (LLD §9.2), as core-api's guards: role (403) → status (409) → decline (409).
+const gatedStatuses = {
+	resolve: ['conflict_review'],
+	authorize: ['conflict_review'],
+	draft: ['authorized', 'drafted'],
+	certify: ['drafted'],
+	download: ['certified'],
+} satisfies Record<string, Status[]>;
+const triageStatuses = {
+	assign: ['new', 'triage'],
+	accept: ['triage'],
+	decline: ['new', 'triage', 'conflict_review'],
+} satisfies Record<string, Status[]>;
+
+/**
+ * A stateful stand-in for core-api, its Firebase Auth emulator, and the attachment bucket, answering the browser
+ * through Playwright routes. Unlike the stateless MSW mocks, it keeps what each call changes, so a test can walk a
+ * submission from intake to download. It follows core-api's documented behaviour (its `CLAUDE.md`) closely enough
+ * for the UI's flows, and records every call so tests can check what was sent. Synthetic data only.
+ */
+export class FakeCoreApi {
+	/** Every call that reached a route, as `METHOD /path/:param`, with its JSON body. */
+	readonly calls: { route: string; body: unknown }[] = [];
+	/** Requests to a fake host that no route answered: each test fails if any are left (see `test.ts`). */
+	readonly unhandled: string[] = [];
+
+	private readonly submissions = new Map<string, Submission>();
+	private readonly records: Schemas['ConflictRecordView'][] = structuredClone(conflictRecords);
+	private readonly uploads = new Map<string, Schemas['AttachmentUploadRequest']>();
+	private readonly drafts = new Map<
+		string,
+		{ summary: Draft; submissionId: string; request: Schemas['DraftRequest'] }
+	>();
+	private readonly draftFailures: string[] = [];
+	/** Submissions whose check is running, with how many more reads see it `pending`. */
+	private readonly pendingChecks = new Map<string, number>();
+	private readonly scripted = new Map<string, Reply[]>();
+	private readonly routes: { method: string; route: string; pattern: RegExp; handler: Handler }[] = [];
+
+	constructor() {
+		this.defineRoutes();
+	}
+
+	/** Answers the fake hosts for every page of the context. */
+	async install(context: BrowserContext): Promise<void> {
+		await context.route(`${API_URL}/**`, (route) => this.answerApi(route));
+		await context.route(`${AUTH_EMULATOR_URL}/**`, (route) => this.answerAuth(route));
+		await context.route(`${STORAGE_URL}/**`, (route) =>
+			route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: cors(route.request()) }),
+		);
+	}
+
+	/** The JSON bodies sent to a route, e.g. `bodies('POST /public/intake')`. */
+	bodies<T = unknown>(route: string): T[] {
+		return this.calls.filter((call) => call.route === route).map((call) => call.body as T);
+	}
+
+	/** Makes the next call to `route` (e.g. `POST /public/intake`) fail with this error instead. */
+	failNext(
+		route: string,
+		status: number,
+		code: string,
+		options: Pick<Reply, 'headers'> & { fields?: Schemas['FieldError'][] } = {},
+	) {
+		const reply = error(status, code, 'Refused by the test', options.fields);
+		this.scripted.set(route, [...(this.scripted.get(route) ?? []), { ...reply, headers: options.headers }]);
+	}
+
+	/** Makes the next draft generated fail with this `errorCode`. */
+	failNextDraft(errorCode: string) {
+		this.draftFailures.push(errorCode);
+	}
+
+	submission(id: string): Submission {
+		const submission = this.submissions.get(id);
+		if (!submission) throw new Error(`No submission ${id}`);
+		return submission;
+	}
+
+	/** The newest submission, e.g. the one an intake just created. */
+	latestSubmission(): Submission {
+		const latest = [...this.submissions.values()].at(-1);
+		if (!latest) throw new Error('No submission yet');
+		return latest;
+	}
+
+	/**
+	 * A submission as core-api would have it in `status`: assigned once past `new`, checked against the conflict list
+	 * (its opposing party matches the list's first entry unless `answers` says otherwise), matches resolved once past
+	 * conflict review, authorized, then drafted and certified.
+	 */
+	seed(status: Status, overrides: Partial<Submission> = {}): Submission {
+		const id = randomUUID();
+		const submission: Submission = {
+			id,
+			reference: id,
+			matterType: 'pi_slip_and_fall',
+			status,
+			conflictStatus: 'clear',
+			recheckNeeded: false,
+			createdAt: now(),
+			client: { name: 'Taylor Example', email: 'taylor.example@example.test' },
+			answers: submissionFixture.answers,
+			answersSchemaVersion: '2',
+			disclaimerAcknowledgedAt: now(),
+			attachments: [],
+			conflictMatches: [],
+			drafts: [],
+			...overrides,
+		};
+		this.submissions.set(id, submission);
+		if (status !== 'new') this.assignTo(submission, lawyer);
+		this.runCheck(submission);
+		const past = (earliest: Status) => order.indexOf(status) >= order.indexOf(earliest);
+		if (past('authorized')) {
+			for (const match of submission.conflictMatches) this.resolveMatch(submission, match, 'no-conflict', lawyer);
+			submission.authorization = this.authorization();
+		}
+		if (past('drafted')) this.createDraft(submission, { simplified: true }, 'completed');
+		if (past('certified')) submission.drafts[0]!.certifiedAt = now();
+		if (status === 'declined') submission.declineReason = 'other';
+		submission.status = status;
+		return submission;
+	}
+
+	private answerApi(route: Route): Promise<void> {
+		const request = route.request();
+		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(request) });
+		const url = new URL(request.url());
+		const path = url.pathname;
+		for (const { method, route: name, pattern, handler } of this.routes) {
+			const match = request.method() === method ? pattern.exec(path) : null;
+			if (!match) continue;
+			const body = parseJson(request);
+			this.calls.push({ route: name, body });
+			return fulfill(
+				route,
+				this.scripted.get(name)?.shift() ??
+					this.guard(name, request) ??
+					handler({
+						user: firmUser(request),
+						params: match.groups ?? {},
+						query: url.searchParams,
+						body,
+					}),
+			);
+		}
+		this.unhandled.push(`${request.method()} ${path}`);
+		return fulfill(route, error(501, 'NOT_IMPLEMENTED', `The fake core-api has no route for ${path}`));
+	}
+
+	/** Like core-api's filters: the public writes need a CAPTCHA token, everything else a signed-in firm user. */
+	private guard(route: string, request: Request): Reply | undefined {
+		if (route.includes(' /public/')) {
+			const token = request.headers()['x-captcha-token'];
+			if (!token) return error(422, 'CAPTCHA_REQUIRED', 'A CAPTCHA token is required');
+			return token === TEST_CAPTCHA_TOKEN ? undefined : error(422, 'CAPTCHA_INVALID', 'The CAPTCHA token was refused');
+		}
+		return firmUser(request) ? undefined : error(401, 'UNAUTHENTICATED', 'Sign in first');
+	}
+
+	private on<Body = unknown>(method: string, path: string, handler: (call: Call<Body>) => Reply) {
+		const pattern = new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`);
+		this.routes.push({ method, route: `${method} ${path}`, pattern, handler: handler as Handler });
+	}
+
+	private defineRoutes() {
+		// Public intake
+		this.on<Schemas['AttachmentUploadRequest']>('POST', '/public/attachments', ({ body }) => {
+			const attachmentId = randomUUID();
+			this.uploads.set(attachmentId, body);
+			return json(
+				{
+					attachmentId,
+					uploadUrl: `${STORAGE_URL}/${attachmentId}`,
+					uploadMethod: 'PUT',
+					uploadHeaders: { 'Content-Type': body.mimeType, 'Content-Length': String(body.size) },
+					expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+				} satisfies Schemas['AttachmentUploadResponse'],
+				201,
+			);
+		});
+		this.on<Schemas['IntakeRequest']>('POST', '/public/intake', ({ body }) => {
+			const id = randomUUID();
+			const submission: Submission = {
+				id,
+				reference: id,
+				matterType: body.matterType,
+				status: 'new',
+				conflictStatus: 'clear',
+				recheckNeeded: false,
+				createdAt: now(),
+				client: { name: body.fullName, email: body.email, phone: body.phone },
+				answers: body.answers ?? {},
+				answersSchemaVersion: '2',
+				disclaimerAcknowledgedAt: now(),
+				attachments: (body.attachmentIds ?? []).map((attachmentId) => {
+					const upload = this.uploads.get(attachmentId)!;
+					return {
+						id: attachmentId,
+						filename: upload.filename,
+						mime: upload.mimeType,
+						size: upload.size,
+						scanStatus: 'clean',
+						category: upload.category,
+						createdAt: now(),
+					};
+				}),
+				conflictMatches: [],
+				drafts: [],
+			};
+			this.submissions.set(id, submission);
+			this.runCheck(submission);
+			return json({ reference: id } satisfies Schemas['IntakeResponse'], 201);
+		});
+
+		// Auth and users
+		this.on('GET', '/auth/me', ({ user }) => json(user));
+		this.on('GET', '/users', () =>
+			json({ items: firmUsers.map(({ id, name, role }) => ({ id, name, role })) } satisfies Schemas['FirmUserPage']),
+		);
+
+		// Submissions and triage
+		this.on('GET', '/submissions', ({ query }) => {
+			const filters = (['status', 'conflictStatus', 'assignedTo', 'matterType'] as const).filter((key) =>
+				query.has(key),
+			);
+			const items = [...this.submissions.values()]
+				.reverse()
+				.map((submission) => this.read(submission))
+				.filter((submission) => filters.every((key) => submission[key] === query.get(key)))
+				.map((submission) => ({
+					id: submission.id,
+					reference: submission.reference,
+					clientName: submission.client.name,
+					matterType: submission.matterType,
+					status: submission.status,
+					conflictStatus: submission.conflictStatus,
+					conflictCheckedAt: submission.conflictCheckedAt,
+					recheckNeeded: submission.recheckNeeded,
+					assignedTo: submission.assignedTo,
+					assigneeName: submission.assigneeName,
+					createdAt: submission.createdAt,
+				}));
+			return json({ items } satisfies Schemas['SubmissionPage']);
+		});
+		this.on('GET', '/submissions/:id', ({ params }) => this.withSubmission(params, (s) => json(this.read(s))));
+		this.on<Schemas['AssignRequest']>('POST', '/submissions/:id/assign', ({ params, body }) =>
+			this.triage(params, 'assign', (submission) => {
+				this.assignTo(
+					submission,
+					firmUsers.find((candidate) => candidate.id === body.userId)!,
+				);
+				submission.status = 'triage';
+			}),
+		);
+		this.on('POST', '/submissions/:id/accept', ({ params }) =>
+			this.triage(params, 'accept', (submission) => (submission.status = 'conflict_review')),
+		);
+		this.on<Schemas['DeclineRequest']>('POST', '/submissions/:id/decline', ({ params, body }) =>
+			this.triage(params, 'decline', (submission) => {
+				submission.status = 'declined';
+				submission.declineReason = body.reasonCode;
+			}),
+		);
+
+		// Conflict check, resolution, authorization
+		this.on('POST', '/submissions/:id/conflicts/check', ({ params, user }) => {
+			if (user?.role !== 'lawyer') return error(403, 'FORBIDDEN', 'Lawyers only');
+			return this.withSubmission(params, (submission) => {
+				submission.conflictStatus = 'pending';
+				// The refetch right after the call sees it running; the next poll sees the result.
+				this.pendingChecks.set(submission.id, 1);
+				return json({ jobId: randomUUID() } satisfies Schemas['ConflictCheckAccepted'], 202);
+			});
+		});
+		this.on<Schemas['ResolveConflictRequest']>(
+			'POST',
+			'/submissions/:id/conflicts/:matchId/resolve',
+			({ params, user, body }) =>
+				this.gated(params, user, 'resolve', (submission) => {
+					const match = submission.conflictMatches.find((candidate) => candidate.id === params.matchId)!;
+					this.resolveMatch(submission, match, body.resolution, user!);
+					return json({
+						matchId: match.id,
+						resolution: match.resolution!,
+						resolvedBy: user!.id,
+						resolvedAt: match.resolvedAt!,
+						conflictStatus: submission.conflictStatus,
+					} satisfies Schemas['ConflictResolutionResponse']);
+				}),
+		);
+		this.on('POST', '/submissions/:id/authorize', ({ params, user }) =>
+			this.gated(params, user, 'authorize', (submission) => {
+				submission.status = 'authorized';
+				submission.authorization = this.authorization();
+				return json({
+					id: submission.id,
+					status: submission.status,
+					authorization: submission.authorization,
+				} satisfies Schemas['AuthorizeResponse']);
+			}),
+		);
+
+		// Drafting
+		this.on<Schemas['DraftRequest']>('POST', '/submissions/:id/draft', ({ params, user, body }) =>
+			this.gated(params, user, 'draft', (submission) => {
+				const running = submission.drafts.find((draft) => draft.status === 'queued' || draft.status === 'running');
+				const draft = running ?? this.createDraft(submission, body, 'queued');
+				return json({ draftId: draft.id, version: draft.version } satisfies Schemas['DraftAccepted'], 202);
+			}),
+		);
+		this.on('GET', '/submissions/:id/drafts', ({ params }) =>
+			this.withSubmission(params, (submission) => json({ items: submission.drafts } satisfies Schemas['DraftPage'])),
+		);
+		this.on('GET', '/drafts/:id', ({ params }) => {
+			const job = this.drafts.get(params.id!);
+			if (!job) return error(404, 'NOT_FOUND', 'No such draft');
+			this.advanceDraft(job.summary, this.submission(job.submissionId));
+			return json(draftDetail(job.summary, job.submissionId, job.request));
+		});
+		this.on('POST', '/drafts/:id/certify', ({ params, user }) => {
+			const job = this.drafts.get(params.id!)!;
+			return this.gated({ id: job.submissionId }, user, 'certify', (submission) => {
+				job.summary.certifiedAt = now();
+				submission.status = 'certified';
+				return json({
+					draftId: job.summary.id,
+					version: job.summary.version,
+					submissionId: submission.id,
+					status: submission.status,
+					certification: { ...this.authorization(), certifiedAt: job.summary.certifiedAt },
+				} satisfies Schemas['CertifyResponse']);
+			});
+		});
+		this.on('GET', '/drafts/:id/download', ({ params, user }) => {
+			const job = this.drafts.get(params.id!)!;
+			return this.gated({ id: job.submissionId }, user, 'download', () => ({
+				status: 200,
+				binary: Buffer.from('synthetic docx'),
+				headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+			}));
+		});
+
+		// Conflict list
+		this.on('GET', '/conflicts', ({ query }) =>
+			json({
+				items: this.records.filter((record) => query.get('includeDeleted') === 'true' || !record.deletedAt),
+			} satisfies Schemas['ConflictRecordPage']),
+		);
+		this.on<Schemas['ConflictRecordRequest']>('POST', '/conflicts', ({ user, body }) => {
+			const record: Schemas['ConflictRecordView'] = {
+				id: randomUUID(),
+				name: body.name ?? '',
+				relationship: body.relationship ?? 'adverse_party',
+				aliases: body.aliases ?? [],
+				createdBy: user!.id,
+				createdAt: now(),
+				updatedAt: now(),
+			};
+			this.records.push(record);
+			this.conflictListChanged();
+			return json(record, 201);
+		});
+		this.on('POST', '/conflicts/import', ({ query }) => {
+			if (query.get('mode') !== 'commit') return json(importPreview);
+			for (const row of importPreview.rows.filter((candidate) => candidate.outcome === 'add')) {
+				this.records.push({
+					id: randomUUID(),
+					name: row.name ?? '',
+					relationship: 'adverse_party',
+					aliases: [],
+					createdBy: lawyer.id,
+					createdAt: now(),
+					updatedAt: now(),
+				});
+			}
+			this.conflictListChanged();
+			return json({ ...importPreview, expiresAt: undefined, importId: randomUUID() });
+		});
+	}
+
+	private withSubmission(params: Record<string, string>, act: (submission: Submission) => Reply): Reply {
+		const submission = this.submissions.get(params.id!);
+		return submission ? act(submission) : error(404, 'NOT_FOUND', 'No such submission');
+	}
+
+	private triage(params: Record<string, string>, action: keyof typeof triageStatuses, act: (s: Submission) => void) {
+		return this.withSubmission(params, (submission) => {
+			if (!(triageStatuses[action] as Status[]).includes(submission.status)) {
+				return error(409, 'INVALID_STATE', `Can't ${action} a submission in ${submission.status}`);
+			}
+			act(submission);
+			return json({
+				id: submission.id,
+				status: submission.status,
+				assignedTo: submission.assignedTo,
+				declineReason: submission.declineReason,
+			} satisfies Schemas['TriageResponse']);
+		});
+	}
+
+	private gated(
+		params: Record<string, string>,
+		user: User | undefined,
+		action: keyof typeof gatedStatuses,
+		act: (submission: Submission) => Reply,
+	): Reply {
+		return this.withSubmission(params, (submission) => {
+			const lawyerOnly = action === 'resolve' || action === 'authorize' || action === 'certify';
+			if (lawyerOnly && user?.role !== 'lawyer') return error(403, 'FORBIDDEN', 'Lawyers only');
+			if (!(gatedStatuses[action] as Status[]).includes(submission.status)) {
+				return error(409, 'INVALID_STATE', `Not allowed in ${submission.status}`);
+			}
+			const declined = current(submission).some((match) => match.resolution === 'decline');
+			if (declined && action !== 'resolve') return error(409, 'MATTER_DECLINED', 'A conflict was resolved as decline');
+			return act(submission);
+		});
+	}
+
+	/** What a read returns: a running conflict check finishes after the reads it was given. */
+	private read(submission: Submission): Submission {
+		const reads = this.pendingChecks.get(submission.id);
+		if (reads !== undefined) {
+			if (reads > 0) this.pendingChecks.set(submission.id, reads - 1);
+			else {
+				this.pendingChecks.delete(submission.id);
+				this.runCheck(submission);
+			}
+		}
+		return submission;
+	}
+
+	/**
+	 * core-api's conflict check: the client and opposing party names against the live entries' names and aliases.
+	 * Matches no longer found are superseded; a new match after authorization reopens conflict review.
+	 */
+	private runCheck(submission: Submission) {
+		const names = [submission.client.name, ...asStrings(submission.answers.opposingParties)];
+		const found = this.records
+			.filter((record) => !record.deletedAt)
+			.flatMap((record) => {
+				const byName = names.find((name) => same(name, record.name));
+				const byAlias = names.find((name) => record.aliases.some((alias) => same(name, alias)));
+				const enteredName = byName ?? byAlias;
+				return enteredName ? [{ record, enteredName, matchedOn: byName ? 'name' : 'alias' } as const] : [];
+			});
+		const existing = current(submission);
+		for (const match of existing) {
+			if (!found.some(({ record }) => record.id === match.record.id)) match.supersededAt = now();
+		}
+		const added = found.filter(({ record }) => !existing.some((match) => match.record.id === record.id));
+		for (const { record, enteredName, matchedOn } of added) {
+			submission.conflictMatches.push({
+				id: randomUUID(),
+				enteredName,
+				matchedOn,
+				risk: 'exact',
+				record: {
+					id: record.id,
+					name: record.name,
+					relationship: record.relationship,
+					fileNumber: record.fileNumber,
+					matterStatus: record.matterStatus,
+					responsibleLawyer: record.responsibleLawyer,
+				},
+				createdAt: now(),
+			});
+		}
+		submission.conflictCheckedAt = now();
+		submission.recheckNeeded = false;
+		submission.conflictStatus = conflictStatus(submission);
+		if (added.length > 0 && (submission.status === 'authorized' || submission.status === 'drafted')) {
+			submission.status = 'conflict_review';
+		}
+	}
+
+	private resolveMatch(submission: Submission, match: Match, resolution: Match['resolution'], user: User) {
+		Object.assign(match, { resolution, resolvedBy: user.id, resolvedAt: now() });
+		submission.conflictStatus = conflictStatus(submission);
+	}
+
+	/** core-api marks every checked submission "re-check needed" when the conflict list changes. */
+	private conflictListChanged() {
+		for (const submission of this.submissions.values()) {
+			if (submission.conflictStatus !== 'pending') submission.recheckNeeded = true;
+		}
+	}
+
+	private assignTo(submission: Submission, user: User) {
+		submission.assignedTo = user.id;
+		submission.assigneeName = user.name;
+	}
+
+	private authorization(): Schemas['AuthorizationSummary'] {
+		return {
+			id: randomUUID(),
+			lawyerId: lawyer.id,
+			lawyerName: lawyer.name,
+			lsoNumber: lawyer.lsoNumber!,
+			createdAt: now(),
+		};
+	}
+
+	private createDraft(submission: Submission, request: Schemas['DraftRequest'], status: Draft['status']): Draft {
+		const summary: Draft = { id: randomUUID(), version: submission.drafts.length + 1, status, createdAt: now() };
+		submission.drafts.unshift(summary);
+		this.drafts.set(summary.id, { summary, submissionId: submission.id, request });
+		if (status === 'completed') submission.status = 'drafted';
+		return summary;
+	}
+
+	/** The drafting job: each read of the draft moves it on, from queued to running to its outcome. */
+	private advanceDraft(draft: Draft, submission: Submission) {
+		if (draft.status === 'queued') draft.status = 'running';
+		else if (draft.status === 'running') {
+			const errorCode = this.draftFailures.shift();
+			if (errorCode) Object.assign(draft, { status: 'failed', errorCode });
+			else {
+				draft.status = 'completed';
+				submission.status = 'drafted';
+			}
+		}
+	}
+
+	/** The Firebase Auth emulator's REST API, as far as the Firebase JS SDK uses it to sign in with a password. */
+	private answerAuth(route: Route): Promise<void> {
+		const request = route.request();
+		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(request) });
+		const path = new URL(request.url()).pathname;
+		const body = (parseJson(request) ?? Object.fromEntries(new URLSearchParams(request.postData() ?? ''))) as Record<
+			string,
+			string
+		>;
+		const signedIn = (user: User) => ({
+			idToken: idToken(user),
+			refreshToken: `refresh-${user.id}`,
+			expiresIn: '3600',
+		});
+
+		if (path.endsWith('/accounts:signInWithPassword')) {
+			const user = firmUsers.find((candidate) => candidate.email === body.email);
+			if (!user)
+				return fulfill(route, { status: 400, body: { error: { code: 400, message: 'INVALID_LOGIN_CREDENTIALS' } } });
+			return fulfill(route, json({ localId: user.id, email: user.email, registered: true, ...signedIn(user) }));
+		}
+		if (path.endsWith('/accounts:lookup')) {
+			const user = userFromToken(body.idToken)!;
+			return fulfill(route, json({ users: [{ localId: user.id, email: user.email, emailVerified: true }] }));
+		}
+		if (path.endsWith('/token')) {
+			const user = firmUsers.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
+			const { idToken: id_token, refreshToken: refresh_token } = signedIn(user);
+			return fulfill(route, json({ id_token, refresh_token, expires_in: '3600', user_id: user.id }));
+		}
+		this.unhandled.push(`${request.method()} ${path}`);
+		return fulfill(route, { status: 501 });
+	}
+}
+
+const order: Status[] = ['new', 'triage', 'conflict_review', 'authorized', 'drafted', 'certified'];
+
+const current = (submission: Submission) => submission.conflictMatches.filter((match) => !match.supersededAt);
+
+function conflictStatus(submission: Submission): Submission['conflictStatus'] {
+	const matches = current(submission);
+	if (matches.length === 0) return 'clear';
+	return matches.every((match) => match.resolution) ? 'resolved' : 'review_needed';
+}
+
+function draftDetail(summary: Draft, submissionId: string, request: Schemas['DraftRequest']): Schemas['DraftDetail'] {
+	const detail = { ...summary, submissionId, simplified: request.simplified, placeOfTrial: request.placeOfTrial };
+	if (summary.status !== 'completed') return detail;
+	const { analysis, factsToObtain, body, model, provider, promptVersion, templateVersion } = draftContent;
+	return {
+		...detail,
+		...{ analysis, factsToObtain, model, provider, promptVersion, templateVersion },
+		// core-api's DRAFT label heads the body until the draft is certified.
+		body: summary.certifiedAt ? body!.split('\n\n').slice(1).join('\n\n') : body,
+	};
+}
+
+const asStrings = (value: unknown): string[] =>
+	Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+function parseJson(request: Request): unknown {
+	if (!request.headers()['content-type']?.includes('application/json')) return undefined;
+	return request.postDataJSON();
+}
+
+// The emulator's tokens are unsigned JWTs: the SDK reads their claims, and the fake core-api reads `user_id`.
+function idToken(user: User): string {
+	const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+	const issuedAt = Math.floor(Date.now() / 1000);
+	const projectId = appEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+	const claims = {
+		iss: `https://securetoken.google.com/${projectId}`,
+		aud: projectId,
+		sub: user.id,
+		user_id: user.id,
+		email: user.email,
+		email_verified: true,
+		auth_time: issuedAt,
+		iat: issuedAt,
+		exp: issuedAt + 3600,
+		firebase: { identities: { email: [user.email] }, sign_in_provider: 'password' },
+	};
+	return `${part({ alg: 'none', typ: 'JWT' })}.${part(claims)}.`;
+}
+
+function userFromToken(token: string | undefined): User | undefined {
+	const claims = token?.split('.')[1];
+	if (!claims) return undefined;
+	const { user_id: userId } = JSON.parse(Buffer.from(claims, 'base64url').toString()) as { user_id?: string };
+	return firmUsers.find((user) => user.id === userId);
+}
+
+const firmUser = (request: Request) => userFromToken(request.headers().authorization?.replace(/^Bearer /, ''));
+
+// The app calls core-api, the emulator, and the bucket cross-origin, like it does in production.
+function cors(request: Request): Record<string, string> {
+	return {
+		'Access-Control-Allow-Origin': request.headers().origin ?? '*',
+		'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
+		'Access-Control-Allow-Headers': request.headers()['access-control-request-headers'] ?? '*',
+		'Access-Control-Expose-Headers': 'X-Request-Id, Retry-After',
+	};
+}
+
+function fulfill(route: Route, { status, body, headers, binary }: Reply): Promise<void> {
+	return route.fulfill({
+		status,
+		headers: { ...cors(route.request()), 'X-Request-Id': randomUUID(), ...headers },
+		...(binary ? { body: binary } : body === undefined ? {} : { json: body }),
+	});
+}
