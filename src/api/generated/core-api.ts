@@ -437,10 +437,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in lawyer's firm's pending sign-ups, oldest first, with cursor pagination. Lawyers only. */
+        get: operations["listPendingUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending sign-up as lawyer (with their LSO number) or staff, and mark their sign-in email verified. Lawyers only; no LSO number check for the approving lawyer. */
+        post: operations["approveUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending sign-up: it stays rejected (never deleted), and its sign-in account is disabled and signed out. Rejecting an already rejected user retries only the sign-in account step. Lawyers only. */
+        post: operations["rejectUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ApproveRequest: {
+            /** @enum {string|null} */
+            role?: "lawyer" | "staff" | null;
+            /** @description Required for a lawyer (trimmed, not blank); ignored for staff. */
+            lsoNumber?: string | null;
+        };
+        ApprovedUserView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            role: "lawyer" | "staff";
+            /** @description Set for a lawyer; omitted for staff. */
+            lsoNumber?: string | null;
+        };
         AssignRequest: {
             /**
              * Format: uuid
@@ -986,6 +1052,21 @@ export interface components {
             /** @description Required for lawyers; null for staff. */
             lsoNumber?: string | null;
         };
+        PendingUserPage: {
+            /** @description Oldest registration first. */
+            items: components["schemas"]["PendingUserView"][];
+            /** @description Pass as \`cursor\` for the next page. Omitted on the last page. */
+            nextCursor?: string | null;
+        };
+        /** @description A self sign-up awaiting a lawyer's approval (PRI-63). */
+        PendingUserView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string;
+            /** Format: date-time */
+            registeredAt: string;
+        };
         ReadyResponse: {
             /** @enum {string} */
             status: "ready";
@@ -1000,6 +1081,15 @@ export interface components {
              * @enum {string}
              */
             status: "pending";
+        };
+        RejectedUserView: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always \`rejected\`.
+             * @enum {string}
+             */
+            status: "rejected";
         };
         ResolveConflictRequest: {
             /** @enum {string|null} */
@@ -2634,6 +2724,204 @@ export interface operations {
             };
             /** @description `VALIDATION_FAILED`: a parameter has an invalid value (an error per parameter) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPendingUsers: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+                /** @description The `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of pending users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingUserPage"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FORBIDDEN`: not a lawyer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: a parameter has an invalid value (an error per parameter) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    approveUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description The user is active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedUserView"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FORBIDDEN`: not a lawyer, or the user belongs to another firm */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `NOT_FOUND`: no such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `INVALID_STATE`: the user isn't pending (this includes yourself) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: `role` is not lawyer or staff, or `lsoNumber` is missing for a lawyer */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `IDENTITY_UPDATE_FAILED`: the sign-in account couldn't be updated; nothing was saved, try again */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rejectUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user is rejected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejectedUserView"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FORBIDDEN`: not a lawyer, or the user belongs to another firm */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `NOT_FOUND`: no such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `INVALID_STATE`: the user is active (this includes yourself) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `IDENTITY_UPDATE_FAILED`: the user is rejected, but the sign-in account couldn't be disabled; retry the reject */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
