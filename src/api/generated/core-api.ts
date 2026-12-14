@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register the signed-in Firebase account as a pending firm user. The email comes from the token. The account has no access until a lawyer approves it; until then GET /auth/me answers 403 ACCOUNT_PENDING. */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conflicts": {
         parameters: {
             query?: never;
@@ -973,6 +990,17 @@ export interface components {
             /** @enum {string} */
             status: "ready";
         };
+        RegisterRequest: {
+            /** @description The user's display name, 1 to 200 characters after trimming. */
+            name?: string | null;
+        };
+        RegisterResponse: {
+            /**
+             * @description Always \`pending\`: the account has no access until a lawyer approves it.
+             * @enum {string}
+             */
+            status: "pending";
+        };
         ResolveConflictRequest: {
             /** @enum {string|null} */
             resolution?: "no-conflict" | "consent" | "decline" | null;
@@ -1094,8 +1122,95 @@ export interface operations {
                     "application/json": components["schemas"]["MeResponse"];
                 };
             };
-            /** @description Missing, invalid, expired, or revoked token, or no active user */
+            /** @description Missing, invalid, expired, or revoked token, or no active user (unknown, rejected, or disabled) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `ACCOUNT_PENDING`: registered but not yet approved by a lawyer. Every other firm endpoint answers the same for this account. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Already registered and still pending: nothing changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterResponse"];
+                };
+            };
+            /** @description Registered as pending */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterResponse"];
+                };
+            };
+            /** @description Missing, invalid, expired, or revoked token, or a token with no email */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `FORBIDDEN`: the account was rejected or disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `ALREADY_REGISTERED`: the account is already active, or its email belongs to another account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: `name` is missing, blank, or over 200 characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests from this address; see `Retry-After` */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

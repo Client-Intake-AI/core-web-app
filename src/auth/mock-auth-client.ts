@@ -26,5 +26,6 @@ export function createMockAuthClient(): AuthClient {
 			return () => listeners.delete(listener);
 		},
 		getIdToken: async () => (isSignedIn() ? MOCK_ID_TOKEN : null),
+		refreshIdToken: async () => {},
 	};
 }

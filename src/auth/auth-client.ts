@@ -22,6 +22,11 @@ export type AuthClient = {
 	onSignedInChange(listener: (signedIn: boolean) => void): () => void;
 	/** A current ID token (the SDK refreshes it), or null when signed out or it can't be refreshed. */
 	getIdToken(): Promise<string | null>;
+	/**
+	 * Gets a new ID token now, rather than the cached one. After a lawyer approves an account core-api marks its email
+	 * verified, but the current token still says it isn't until it is refreshed. Rejects with the SDK's error.
+	 */
+	refreshIdToken(): Promise<void>;
 };
 
 /**

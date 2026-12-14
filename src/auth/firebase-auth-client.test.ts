@@ -12,7 +12,7 @@ const env = vi.hoisted(() => ({
 vi.mock('@/lib/env', () => ({ env }));
 
 const auth = vi.hoisted(() => ({
-	currentUser: null as { getIdToken: () => Promise<string> } | null,
+	currentUser: null as { getIdToken: (forceRefresh?: boolean) => Promise<string> } | null,
 	authStateReady: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('firebase/app', () => ({ initializeApp: vi.fn(() => ({})) }));
@@ -90,5 +90,22 @@ describe('createFirebaseAuthClient', () => {
 		vi.mocked(signInWithPopup).mockRejectedValueOnce(popupClosed);
 
 		await expect(createFirebaseAuthClient().signInWithGoogle()).rejects.toBe(popupClosed);
+	});
+
+	it('forces a new ID token from the SDK after the stored session is read', async () => {
+		const getIdToken = vi.fn(() => Promise.resolve('new-id-token'));
+		auth.currentUser = { getIdToken };
+
+		await createFirebaseAuthClient().refreshIdToken();
+
+		expect(auth.authStateReady).toHaveBeenCalled();
+		expect(getIdToken).toHaveBeenCalledWith(true);
+	});
+
+	it("rejects with the SDK's error when the token can't be refreshed", async () => {
+		const failure = Object.assign(new Error('Firebase: Error'), { code: 'auth/network-request-failed' });
+		auth.currentUser = { getIdToken: () => Promise.reject(failure) };
+
+		await expect(createFirebaseAuthClient().refreshIdToken()).rejects.toBe(failure);
 	});
 });

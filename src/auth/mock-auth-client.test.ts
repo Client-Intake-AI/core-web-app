@@ -50,4 +50,13 @@ describe('createMockAuthClient', () => {
 
 		expect(await client.getIdToken()).toBe('mock-id-token');
 	});
+
+	it('refreshes the token as a no-op, keeping the session', async () => {
+		const client = createMockAuthClient();
+		await client.signIn('any@example.test', 'any');
+
+		await client.refreshIdToken();
+
+		expect(await client.getIdToken()).toBe('mock-id-token');
+	});
 });

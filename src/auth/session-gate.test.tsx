@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiProvider } from '@/api/api-provider';
+import { api, unwrap } from '@/api/client';
 import { staff } from '@/api/mocks/fixtures';
+import { accountPendingHandler } from '@/api/mocks/handlers';
 import { server } from '@/api/mocks/server';
 
 import { authClient } from './auth-client';
@@ -41,13 +44,24 @@ function RoleProbe() {
 	);
 }
 
+/** A portal page that loads client data as soon as it renders. */
+function ClientDataPage() {
+	useQuery({ queryKey: ['submissions'], queryFn: () => unwrap(api.GET('/submissions')) });
+	useQuery({ queryKey: ['conflicts'], queryFn: () => unwrap(api.GET('/conflicts')) });
+	useQuery({ queryKey: ['users'], queryFn: () => unwrap(api.GET('/users')) });
+	return <p>Page content</p>;
+}
+
 let apiCalls = 0;
+let requestedPaths: string[] = [];
 
 beforeEach(() => {
 	sessionStorage.clear();
 	apiCalls = 0;
-	server.events.on('request:start', () => {
+	requestedPaths = [];
+	server.events.on('request:start', ({ request }) => {
 		apiCalls += 1;
+		requestedPaths.push(new URL(request.url).pathname);
 	});
 });
 
@@ -148,5 +162,18 @@ describe('SessionGate', () => {
 		renderPortal(<RoleProbe />);
 
 		expect(await screen.findByText('staff · LSO none')).toBeInTheDocument();
+	});
+
+	it('sends an account waiting for approval to the pending page without rendering the page or loading client data', async () => {
+		server.use(accountPendingHandler);
+		await authClient.signIn('riley.newhire@example.test', 'password');
+
+		renderPortal(<ClientDataPage />);
+
+		await waitFor(() => expect(replace).toHaveBeenCalledWith('/firm/pending'));
+		expect(screen.queryByText('Page content')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /Avery Lawyer/ })).not.toBeInTheDocument();
+		expect(requestedPaths).toEqual(['/auth/me']);
 	});
 });

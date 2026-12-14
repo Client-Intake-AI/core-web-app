@@ -1,6 +1,9 @@
 export const LOGIN_PATH = '/firm/login';
 
-const DEFAULT_RETURN_PATH = '/firm/submissions';
+/** Where a signed-in account that a lawyer hasn't approved yet waits (`GET /auth/me` answers 403 `ACCOUNT_PENDING`). */
+export const PENDING_PATH = '/firm/pending';
+
+export const DEFAULT_RETURN_PATH = '/firm/submissions';
 
 /** The sign-in page, set to come back to `path` (pathname and query) after signing in. */
 export function loginPathReturningTo(path: string): string {

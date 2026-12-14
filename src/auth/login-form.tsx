@@ -12,17 +12,19 @@ import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { safeReturnPath } from '@/lib/login-redirect';
+import { PENDING_PATH, safeReturnPath } from '@/lib/login-redirect';
 
 import { authClient } from './auth-client';
 import { currentUserQuery } from './current-user';
+import { FinishSignUpForm } from './finish-sign-up-form';
 import { ACCOUNT_NOT_ALLOWED, signInErrorMessage } from './sign-in-error';
 
 /**
- * Email and password, or Google, sign-in through Firebase, then `GET /auth/me`: core-api decides who is a firm user,
- * so a Google account it doesn't know gets no further than an unknown email. Every session ends on this page: it
- * signs out of Firebase when it opens (after a 401, a sign-out, or a visit), and `ApiProvider` clears the query cache
- * here.
+ * Email and password, or Google, sign-in through Firebase, then `GET /auth/me`: core-api decides who is a firm user.
+ * An account a lawyer hasn't approved yet (403 `ACCOUNT_PENDING`) goes to the pending page, still signed in; one
+ * core-api has no user for (401) is offered "Finish signing up", which registers it as pending. Every session ends on
+ * this page: it signs out of Firebase when it opens (after a 401, a sign-out, or a visit), and `ApiProvider` clears
+ * the query cache here.
  */
 export function LoginForm({ next }: { next: string | undefined }) {
 	const router = useRouter();
@@ -30,6 +32,7 @@ export function LoginForm({ next }: { next: string | undefined }) {
 	const [pending, setPending] = useState(false);
 	// A message of our own (Firebase refused, account not allowed), or core-api's error with its request ID.
 	const [error, setError] = useState<string | ApiError | null>(null);
+	const [finishingSignUp, setFinishingSignUp] = useState(false);
 
 	useEffect(() => {
 		void authClient.signOut();
@@ -51,12 +54,19 @@ export function LoginForm({ next }: { next: string | undefined }) {
 		try {
 			await queryClient.fetchQuery(currentUserQuery);
 		} catch (meError) {
-			// A 401 here means Firebase knows the account but core-api refuses it (disabled, unverified, no core-api
-			// user): say so rather than loop back to this form.
-			await authClient.signOut();
-			if (meError instanceof ApiError) setError(meError.status === 401 ? ACCOUNT_NOT_ALLOWED : meError);
-			else setError(errorMessage(meError));
+			if (meError instanceof ApiError && meError.code === 'ACCOUNT_PENDING') {
+				router.replace(PENDING_PATH);
+				return;
+			}
 			setPending(false);
+			// A 401 here means Firebase knows the account but core-api has no active user for it: never registered, or
+			// rejected or disabled. Registering tells them apart (core-api refuses the last two), so offer it.
+			if (meError instanceof ApiError && meError.status === 401) {
+				setFinishingSignUp(true);
+				return;
+			}
+			await authClient.signOut();
+			setError(meError instanceof ApiError ? meError : errorMessage(meError));
 			return;
 		}
 
@@ -67,6 +77,21 @@ export function LoginForm({ next }: { next: string | undefined }) {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
 		void signInWith(() => authClient.signIn(String(form.get('email')), String(form.get('password'))));
+	}
+
+	async function leaveFinishSignUp(message: string | null) {
+		await authClient.signOut();
+		setFinishingSignUp(false);
+		setError(message);
+	}
+
+	if (finishingSignUp) {
+		return (
+			<FinishSignUpForm
+				onCancel={() => void leaveFinishSignUp(null)}
+				onRefused={() => void leaveFinishSignUp(ACCOUNT_NOT_ALLOWED)}
+			/>
+		);
 	}
 
 	return (
