@@ -3,8 +3,10 @@ import {
 	type Auth,
 	connectAuthEmulator,
 	getAuth,
+	GoogleAuthProvider,
 	onAuthStateChanged,
 	signInWithEmailAndPassword,
+	signInWithPopup,
 	signOut,
 } from 'firebase/auth';
 
@@ -29,6 +31,9 @@ export function createFirebaseAuthClient(): AuthClient {
 	return {
 		async signIn(email, password) {
 			await signInWithEmailAndPassword(firebaseAuth(), email, password);
+		},
+		async signInWithGoogle() {
+			await signInWithPopup(firebaseAuth(), new GoogleAuthProvider());
 		},
 		signOut: () => signOut(firebaseAuth()),
 		onSignedInChange: (listener) => onAuthStateChanged(firebaseAuth(), (user) => listener(user !== null)),

@@ -27,6 +27,23 @@ const TEST_CAPTCHA_TOKEN = 'test-captcha-pass';
 
 const firmUsers: readonly User[] = [lawyer, staff];
 
+/** A Firebase account: a firm user's, or one core-api has no profile for. */
+type Account = { id: string; email: string };
+
+/**
+ * The Google accounts the fake emulator's sign-in popup offers (its button names are the emails): the lawyer's, linked
+ * to their core-api profile (PRI-59), and one core-api doesn't know.
+ */
+export const googleAccounts = {
+	provisioned: { id: lawyer.id, email: lawyer.email },
+	unknown: { id: 'google-unknown', email: 'unknown.person@example.test' },
+} satisfies Record<string, Account>;
+
+const accounts: readonly Account[] = [...firmUsers, googleAccounts.unknown];
+
+/** Where the Firebase SDK loads Google's `gapi` from, to talk to the auth handler before a popup sign-in. */
+const GAPI_SCRIPT_URL = 'https://apis.google.com/js/api.js**';
+
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; binary?: Buffer };
 type Call<Body = unknown> = {
 	user: User | undefined;
@@ -91,6 +108,9 @@ export class FakeCoreApi {
 	async install(context: BrowserContext): Promise<void> {
 		await context.route(`${API_URL}/**`, (route) => this.answerApi(route));
 		await context.route(`${AUTH_EMULATOR_URL}/**`, (route) => this.answerAuth(route));
+		await context.route(GAPI_SCRIPT_URL, (route) =>
+			route.fulfill({ contentType: 'text/javascript', body: fakeGapiScript }),
+		);
 		await context.route(`${STORAGE_URL}/**`, (route) =>
 			route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: cors(route.request()) }),
 		);
@@ -569,7 +589,10 @@ export class FakeCoreApi {
 		}
 	}
 
-	/** The Firebase Auth emulator's REST API, as far as the Firebase JS SDK uses it to sign in with a password. */
+	/**
+	 * The Firebase Auth emulator, as far as the Firebase JS SDK uses it to sign in with a password or with Google: its
+	 * REST API, and the IdP handler page that the Google popup opens.
+	 */
 	private answerAuth(route: Route): Promise<void> {
 		const request = route.request();
 		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(request) });
@@ -578,11 +601,31 @@ export class FakeCoreApi {
 			string,
 			string
 		>;
-		const signedIn = (user: User) => ({
-			idToken: idToken(user),
-			refreshToken: `refresh-${user.id}`,
+		const signedIn = (account: Account, provider = 'password') => ({
+			idToken: idToken(account, provider),
+			refreshToken: `refresh-${account.id}`,
 			expiresIn: '3600',
 		});
+
+		if (path === '/emulator/auth/handler') {
+			return route.fulfill({ contentType: 'text/html', body: idpHandlerPage(Object.values(googleAccounts)) });
+		}
+		if (path.endsWith('/accounts:signInWithIdp')) {
+			// The popup's `urlResponse` names the chosen account (see `idpHandlerPage`).
+			const email = new URL(body.requestUri!).searchParams.get('email');
+			const account = accounts.find((candidate) => candidate.email === email)!;
+			return fulfill(
+				route,
+				json({
+					providerId: 'google.com',
+					federatedId: `https://accounts.google.com/${account.id}`,
+					localId: account.id,
+					email: account.email,
+					emailVerified: true,
+					...signedIn(account, 'google.com'),
+				}),
+			);
+		}
 
 		if (path.endsWith('/accounts:signInWithPassword')) {
 			const user = firmUsers.find((candidate) => candidate.email === body.email);
@@ -591,11 +634,11 @@ export class FakeCoreApi {
 			return fulfill(route, json({ localId: user.id, email: user.email, registered: true, ...signedIn(user) }));
 		}
 		if (path.endsWith('/accounts:lookup')) {
-			const user = userFromToken(body.idToken)!;
-			return fulfill(route, json({ users: [{ localId: user.id, email: user.email, emailVerified: true }] }));
+			const account = accountFromToken(body.idToken)!;
+			return fulfill(route, json({ users: [{ localId: account.id, email: account.email, emailVerified: true }] }));
 		}
 		if (path.endsWith('/token')) {
-			const user = firmUsers.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
+			const user = accounts.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
 			const { idToken: id_token, refreshToken: refresh_token } = signedIn(user);
 			return fulfill(route, json({ id_token, refresh_token, expires_in: '3600', user_id: user.id }));
 		}
@@ -635,7 +678,7 @@ function parseJson(request: Request): unknown {
 }
 
 // The emulator's tokens are unsigned JWTs: the SDK reads their claims, and the fake core-api reads `user_id`.
-function idToken(user: User): string {
+function idToken(user: Account, provider: string): string {
 	const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 	const issuedAt = Math.floor(Date.now() / 1000);
 	const { projectId } = emulatorFirebaseConfig;
@@ -649,16 +692,72 @@ function idToken(user: User): string {
 		auth_time: issuedAt,
 		iat: issuedAt,
 		exp: issuedAt + 3600,
-		firebase: { identities: { email: [user.email] }, sign_in_provider: 'password' },
+		firebase: { identities: { email: [user.email] }, sign_in_provider: provider },
 	};
 	return `${part({ alg: 'none', typ: 'JWT' })}.${part(claims)}.`;
 }
 
-function userFromToken(token: string | undefined): User | undefined {
+function accountFromToken(token: string | undefined): Account | undefined {
 	const claims = token?.split('.')[1];
 	if (!claims) return undefined;
 	const { user_id: userId } = JSON.parse(Buffer.from(claims, 'base64url').toString()) as { user_id?: string };
-	return firmUsers.find((user) => user.id === userId);
+	return accounts.find((account) => account.id === userId);
+}
+
+/** The firm user (core-api profile) a token's account has, if any: an unknown Google account has none. */
+function userFromToken(token: string | undefined): User | undefined {
+	const account = accountFromToken(token);
+	return firmUsers.find((user) => user.id === account?.id);
+}
+
+// The Firebase SDK opens the auth handler's iframe through `gapi.iframes`, sends it messages, and receives the popup's
+// result from it as an `authEvent`. This stand-in skips the iframe: it answers the SDK's messages itself and hands it
+// the `authEvent` the fake handler page posts to its opener.
+const fakeGapiScript = `(() => {
+	const handlers = {};
+	const iframe = {
+		restyle: () => Promise.resolve(),
+		ping: () => Promise.resolve(),
+		register: (type, handler) => { handlers[type] = handler; },
+		send: (type, data, callback) => {
+			// The SDK throws from this callback after reading the answer.
+			try { if (type === 'webStorageSupport') callback([{ webStorageSupport: true }]); } catch {}
+		},
+	};
+	window.addEventListener('message', (event) => {
+		if (event.origin === ${JSON.stringify(new URL(AUTH_EMULATOR_URL).origin)} && event.data && event.data.authEvent) {
+			handlers.authEvent(event.data);
+		}
+	});
+	window.gapi = {
+		load: (_name, { callback }) => callback(),
+		iframes: {
+			CROSS_ORIGIN_IFRAMES_FILTER: () => true,
+			getContext: () => ({ open: (_options, onOpen) => onOpen(iframe) }),
+		},
+	};
+	const onload = new URL(document.currentScript.src).searchParams.get('onload');
+	if (onload) window[onload]();
+})();`;
+
+// The emulator's popup lets the tester pick a Google account. Choosing one posts the SDK's popup result to the opener,
+// with the account in `urlResponse` (which the SDK sends back to `accounts:signInWithIdp`), and closes the popup.
+function idpHandlerPage(choices: Account[]): string {
+	const buttons = choices.map(({ email }) => `<button type="button" data-email="${email}">${email}</button>`).join('');
+	return `<!doctype html><title>Sign in with Google (fake emulator)</title><main>${buttons}</main><script>
+		const params = new URLSearchParams(location.search);
+		for (const button of document.querySelectorAll('button')) {
+			button.addEventListener('click', () => {
+				const urlResponse = location.origin + location.pathname + '?providerId=google.com&email=' +
+					encodeURIComponent(button.dataset.email);
+				window.opener.postMessage({ authEvent: {
+					type: params.get('authType'), eventId: params.get('eventId'), urlResponse,
+					sessionId: 'fake-session', postBody: null, tenantId: null, error: null,
+				} }, '*');
+				window.close();
+			});
+		}
+	</script>`;
 }
 
 const firmUser = (request: Request) => userFromToken(request.headers().authorization?.replace(/^Bearer /, ''));

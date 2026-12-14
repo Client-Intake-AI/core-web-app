@@ -42,6 +42,12 @@ async function signIn() {
 	await user.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
+const firebaseError = (code: string) => Object.assign(new Error('Firebase: Error'), { code });
+
+async function signInWithGoogle() {
+	await userEvent.setup().click(screen.getByRole('button', { name: 'Sign in with Google' }));
+}
+
 beforeEach(() => {
 	sessionStorage.clear();
 });
@@ -140,5 +146,94 @@ describe('LoginForm', () => {
 
 		await waitFor(async () => expect(await isSignedIn()).toBe(false));
 		expect(queryClient?.getQueryCache().getAll()).toEqual([]);
+	});
+
+	it('offers Google sign-in after the email form, reachable by keyboard', async () => {
+		renderLogin();
+		const user = userEvent.setup();
+
+		await user.click(screen.getByLabelText('Password'));
+		await user.tab();
+		await user.tab();
+
+		const google = screen.getByRole('button', { name: 'Sign in with Google' });
+		expect(google).toHaveFocus();
+		expect(google).toHaveAttribute('type', 'button');
+	});
+
+	it('signs in with Google and returns to the page the user was on', async () => {
+		renderLogin('/firm/conflicts');
+
+		await signInWithGoogle();
+
+		await waitFor(() => expect(replace).toHaveBeenCalledWith('/firm/conflicts'));
+		expect(await isSignedIn()).toBe(true);
+	});
+
+	it('goes to the queue after Google sign-in when there is no `next`', async () => {
+		renderLogin();
+
+		await signInWithGoogle();
+
+		await waitFor(() => expect(replace).toHaveBeenCalledWith('/firm/submissions'));
+	});
+
+	it('says a Google account core-api does not know cannot use the portal, and signs out', async () => {
+		server.use(
+			http.get(ME_URL, () =>
+				HttpResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'Unauthenticated' } }, { status: 401 }),
+			),
+		);
+		renderLogin();
+
+		await signInWithGoogle();
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(ACCOUNT_NOT_ALLOWED);
+		expect(await isSignedIn()).toBe(false);
+		expect(replace).not.toHaveBeenCalled();
+	});
+
+	it.each(['auth/popup-closed-by-user', 'auth/cancelled-popup-request'])(
+		'shows nothing and re-enables both buttons when the Google popup ends with %s',
+		async (code) => {
+			vi.spyOn(authClient, 'signInWithGoogle').mockRejectedValue(firebaseError(code));
+			renderLogin();
+
+			await signInWithGoogle();
+
+			await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeEnabled());
+			expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+			expect(replace).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		['auth/popup-blocked', 'Allow pop-ups for this site, then try again.'],
+		['auth/account-exists-with-different-credential', 'Sign in with your email and password.'],
+	])('explains a failed Google sign-in (%s)', async (code, message) => {
+		vi.spyOn(authClient, 'signInWithGoogle').mockRejectedValue(firebaseError(code));
+		renderLogin();
+
+		await signInWithGoogle();
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(message);
+		expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeEnabled();
+	});
+
+	it.each([
+		['email', signIn, 'signIn'],
+		['Google', signInWithGoogle, 'signInWithGoogle'],
+	] as const)('disables both sign-in buttons while %s sign-in runs', async (_method, start, spied) => {
+		let finish = () => {};
+		vi.spyOn(authClient, spied).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+		renderLogin();
+
+		await start();
+
+		expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
+		finish();
+		await waitFor(() => expect(replace).toHaveBeenCalled());
 	});
 });

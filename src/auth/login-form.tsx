@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert02Icon } from '@hugeicons/core-free-icons';
+import { Alert02Icon, GoogleIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -19,8 +19,10 @@ import { currentUserQuery } from './current-user';
 import { ACCOUNT_NOT_ALLOWED, signInErrorMessage } from './sign-in-error';
 
 /**
- * Email and password sign-in through Firebase, then `GET /auth/me`. Every session ends on this page: it signs out
- * of Firebase when it opens (after a 401, a sign-out, or a visit), and `ApiProvider` clears the query cache here.
+ * Email and password, or Google, sign-in through Firebase, then `GET /auth/me`: core-api decides who is a firm user,
+ * so a Google account it doesn't know gets no further than an unknown email. Every session ends on this page: it
+ * signs out of Firebase when it opens (after a 401, a sign-out, or a visit), and `ApiProvider` clears the query cache
+ * here.
  */
 export function LoginForm({ next }: { next: string | undefined }) {
 	const router = useRouter();
@@ -33,14 +35,13 @@ export function LoginForm({ next }: { next: string | undefined }) {
 		void authClient.signOut();
 	}, []);
 
-	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		const form = new FormData(event.currentTarget);
+	/** Runs one sign-in method, then loads the profile and opens `next`. Both methods share it and `pending`. */
+	async function signInWith(signIn: () => Promise<void>) {
 		setPending(true);
 		setError(null);
 
 		try {
-			await authClient.signIn(String(form.get('email')), String(form.get('password')));
+			await signIn();
 		} catch (signInError) {
 			setError(signInErrorMessage(signInError));
 			setPending(false);
@@ -62,8 +63,14 @@ export function LoginForm({ next }: { next: string | undefined }) {
 		router.replace(safeReturnPath(next));
 	}
 
+	function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const form = new FormData(event.currentTarget);
+		void signInWith(() => authClient.signIn(String(form.get('email')), String(form.get('password'))));
+	}
+
 	return (
-		<form onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-4">
+		<div className="flex w-full max-w-sm flex-col gap-4">
 			<h1 className="text-2xl font-semibold">Firm sign in</h1>
 			{typeof error === 'string' && (
 				<Alert variant="destructive">
@@ -72,17 +79,34 @@ export function LoginForm({ next }: { next: string | undefined }) {
 				</Alert>
 			)}
 			{error instanceof ApiError && <ErrorBanner error={error} />}
-			<div className="flex flex-col gap-2">
-				<Label htmlFor="email">Email</Label>
-				<Input id="email" name="email" type="email" autoComplete="email" required />
+			<form onSubmit={handleSubmit} className="flex flex-col gap-4">
+				<div className="flex flex-col gap-2">
+					<Label htmlFor="email">Email</Label>
+					<Input id="email" name="email" type="email" autoComplete="email" required />
+				</div>
+				<div className="flex flex-col gap-2">
+					<Label htmlFor="password">Password</Label>
+					<Input id="password" name="password" type="password" autoComplete="current-password" required />
+				</div>
+				<Button type="submit" disabled={pending}>
+					{pending ? 'Signing in…' : 'Sign in'}
+				</Button>
+			</form>
+			<div className="flex items-center gap-3 text-sm text-muted-foreground">
+				<span className="h-px flex-1 bg-border" aria-hidden />
+				or
+				<span className="h-px flex-1 bg-border" aria-hidden />
 			</div>
-			<div className="flex flex-col gap-2">
-				<Label htmlFor="password">Password</Label>
-				<Input id="password" name="password" type="password" autoComplete="current-password" required />
-			</div>
-			<Button type="submit" disabled={pending}>
-				{pending ? 'Signing in…' : 'Sign in'}
+			<Button
+				type="button"
+				variant="outline"
+				className="w-full"
+				disabled={pending}
+				onClick={() => void signInWith(() => authClient.signInWithGoogle())}
+			>
+				<HugeiconsIcon icon={GoogleIcon} strokeWidth={2} aria-hidden />
+				Sign in with Google
 			</Button>
-		</form>
+		</div>
 	);
 }

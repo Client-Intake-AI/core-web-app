@@ -8,6 +8,11 @@ import { createMockAuthClient } from './mock-auth-client';
 export type AuthClient = {
 	/** Resolves once signed in. Rejects with the SDK's error (its `code` says why; see `signInErrorMessage`). */
 	signIn(email: string, password: string): Promise<void>;
+	/**
+	 * Signs in through Google's popup. Resolves once signed in; rejects with the SDK's error like `signIn` (e.g.
+	 * `auth/popup-closed-by-user`). It never makes a firm user: core-api decides that, so `GET /auth/me` still checks.
+	 */
+	signInWithGoogle(): Promise<void>;
 	signOut(): Promise<void>;
 	/**
 	 * Calls `listener` with whether a user is signed in: once the stored session has been read, then on every change

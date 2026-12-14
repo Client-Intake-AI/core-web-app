@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emulatorFirebaseConfig, firebaseConfig } from '@/lib/firebase-config';
@@ -18,9 +18,11 @@ const auth = vi.hoisted(() => ({
 vi.mock('firebase/app', () => ({ initializeApp: vi.fn(() => ({})) }));
 vi.mock('firebase/auth', () => ({
 	getAuth: vi.fn(() => auth),
+	GoogleAuthProvider: vi.fn(),
 	connectAuthEmulator: vi.fn(),
 	onAuthStateChanged: vi.fn(),
 	signInWithEmailAndPassword: vi.fn(),
+	signInWithPopup: vi.fn(),
 	signOut: vi.fn(),
 }));
 
@@ -75,5 +77,18 @@ describe('createFirebaseAuthClient', () => {
 		env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL = 'http://localhost:9099';
 		await createFirebaseAuthClient().getIdToken();
 		expect(initializeApp).toHaveBeenLastCalledWith(emulatorFirebaseConfig);
+	});
+
+	it("signs in with Google through the SDK's popup", async () => {
+		await createFirebaseAuthClient().signInWithGoogle();
+
+		expect(signInWithPopup).toHaveBeenCalledWith(auth, expect.any(GoogleAuthProvider));
+	});
+
+	it("rejects with the SDK's error when the Google popup fails", async () => {
+		const popupClosed = Object.assign(new Error('Firebase: Error'), { code: 'auth/popup-closed-by-user' });
+		vi.mocked(signInWithPopup).mockRejectedValueOnce(popupClosed);
+
+		await expect(createFirebaseAuthClient().signInWithGoogle()).rejects.toBe(popupClosed);
 	});
 });
