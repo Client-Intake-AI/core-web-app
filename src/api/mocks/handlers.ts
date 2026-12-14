@@ -8,6 +8,7 @@ import {
 	draft,
 	importPreview,
 	lawyer,
+	pendingUsers,
 	submission,
 	submissionSummaries,
 	submissionV1,
@@ -86,18 +87,9 @@ export const handlers = [
 		HttpResponse.json({ status: 'pending' }, { status: 201 }),
 	),
 	http.get<never, never, Schemas['FirmUserPage']>(url('/users'), () => HttpResponse.json({ items: users })),
-	// Pending sign-ups and their approval (PRI-63). Synthetic; the approval page (PRI-65) will build on these.
+	// Pending sign-ups and their approval (PRI-63, PRI-65).
 	http.get<never, never, Schemas['PendingUserPage']>(url('/users/pending'), () =>
-		HttpResponse.json({
-			items: [
-				{
-					id: '7d2c4f0e-5b1a-4c3e-9f8d-2a6b1c0e9d31',
-					name: 'Riley Newhire',
-					email: 'riley.newhire@example.test',
-					registeredAt: '2026-12-14T15:00:00Z',
-				},
-			],
-		}),
+		HttpResponse.json({ items: pendingUsers }),
 	),
 	http.post<IdParams, Schemas['ApproveRequest'], Schemas['ApprovedUserView']>(
 		url('/users/:id/approve'),
@@ -105,7 +97,7 @@ export const handlers = [
 			const { role, lsoNumber } = await request.json();
 			return HttpResponse.json({
 				id: params.id,
-				name: 'Riley Newhire',
+				name: pendingUsers.find((user) => user.id === params.id)?.name ?? 'Riley Newhire',
 				role: role ?? 'staff',
 				...(role === 'lawyer' && lsoNumber ? { lsoNumber } : {}),
 			});
