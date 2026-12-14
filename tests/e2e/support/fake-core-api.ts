@@ -39,13 +39,13 @@ export const googleAccounts = {
 	unknown: { id: 'google-unknown', email: 'unknown.person@example.test' },
 } satisfies Record<string, Account>;
 
-const accounts: readonly Account[] = [...firmUsers, googleAccounts.unknown];
-
 /** Where the Firebase SDK loads Google's `gapi` from, to talk to the auth handler before a popup sign-in. */
 const GAPI_SCRIPT_URL = 'https://apis.google.com/js/api.js**';
 
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; binary?: Buffer };
 type Call<Body = unknown> = {
+	/** The signed-in Firebase account, and its active firm user if it has one. */
+	account: Account | undefined;
 	user: User | undefined;
 	params: Record<string, string>;
 	query: URLSearchParams;
@@ -99,6 +99,11 @@ export class FakeCoreApi {
 	private readonly pendingChecks = new Map<string, number>();
 	private readonly scripted = new Map<string, Reply[]>();
 	private readonly routes: { method: string; route: string; pattern: RegExp; handler: Handler }[] = [];
+	/** Firebase accounts the fake emulator signs in (any password); core-api users are kept apart, below. */
+	private readonly accounts: Account[] = [...firmUsers, googleAccounts.unknown];
+	/** Active firm users, and registered accounts no lawyer has approved yet (by account ID). */
+	private readonly users: User[] = [...firmUsers];
+	private readonly pendingUsers = new Map<string, User>();
 
 	constructor() {
 		this.defineRoutes();
@@ -130,6 +135,29 @@ export class FakeCoreApi {
 	) {
 		const reply = error(status, code, 'Refused by the test', options.fields);
 		this.scripted.set(route, [...(this.scripted.get(route) ?? []), { ...reply, headers: options.headers }]);
+	}
+
+	/** A Firebase account core-api has no user for, e.g. one whose sign-up stopped before registering. */
+	addAccount(email: string): Account {
+		const account = { id: randomUUID(), email };
+		this.accounts.push(account);
+		return account;
+	}
+
+	/** A Firebase account registered with core-api (`POST /auth/register`) and waiting for a lawyer to approve it. */
+	addPendingUser(email: string, name: string): User {
+		const { id } = this.addAccount(email);
+		const user: User = { id, name, email, role: 'staff', firm: lawyer.firm };
+		this.pendingUsers.set(id, user);
+		return user;
+	}
+
+	/** What a lawyer's approval does in core-api: the pending account becomes an active staff user. */
+	approveUser(email: string) {
+		const user = [...this.pendingUsers.values()].find((candidate) => same(candidate.email, email));
+		if (!user) throw new Error(`No pending user for ${email}`);
+		this.pendingUsers.delete(user.id);
+		this.users.push(user);
 	}
 
 	/** Makes the next draft generated fail with this `errorCode`. */
@@ -198,13 +226,15 @@ export class FakeCoreApi {
 			const match = request.method() === method ? pattern.exec(path) : null;
 			if (!match) continue;
 			const body = parseJson(request);
+			const account = this.accountOf(request);
 			this.calls.push({ route: name, body });
 			return fulfill(
 				route,
 				this.scripted.get(name)?.shift() ??
-					this.guard(name, request) ??
+					this.guard(name, request, account) ??
 					handler({
-						user: firmUser(request),
+						account,
+						user: this.userOf(account),
 						params: match.groups ?? {},
 						query: url.searchParams,
 						body,
@@ -215,14 +245,31 @@ export class FakeCoreApi {
 		return fulfill(route, error(501, 'NOT_IMPLEMENTED', `The fake core-api has no route for ${path}`));
 	}
 
-	/** Like core-api's filters: the public writes need a CAPTCHA token, everything else a signed-in firm user. */
-	private guard(route: string, request: Request): Reply | undefined {
+	/**
+	 * Like core-api's filters: the public writes need a CAPTCHA token, registering a signed-in Firebase account, and
+	 * everything else an active firm user. A pending account gets 403 `ACCOUNT_PENDING` from every firm endpoint.
+	 */
+	private guard(route: string, request: Request, account: Account | undefined): Reply | undefined {
 		if (route.includes(' /public/')) {
 			const token = request.headers()['x-captcha-token'];
 			if (!token) return error(422, 'CAPTCHA_REQUIRED', 'A CAPTCHA token is required');
 			return token === TEST_CAPTCHA_TOKEN ? undefined : error(422, 'CAPTCHA_INVALID', 'The CAPTCHA token was refused');
 		}
-		return firmUser(request) ? undefined : error(401, 'UNAUTHENTICATED', 'Sign in first');
+		if (!account) return error(401, 'UNAUTHENTICATED', 'Sign in first');
+		if (route === 'POST /auth/register') return undefined;
+		if (this.pendingUsers.has(account.id)) return error(403, 'ACCOUNT_PENDING', 'This account is waiting for approval');
+		return this.userOf(account) ? undefined : error(401, 'UNAUTHENTICATED', 'Sign in first');
+	}
+
+	/** The Firebase account whose ID token the request carries. */
+	private accountOf(request: Request): Account | undefined {
+		const userId = userIdFromToken(request.headers().authorization?.replace(/^Bearer /, ''));
+		return this.accounts.find((account) => account.id === userId);
+	}
+
+	/** The active firm user (core-api profile) an account has, if any. */
+	private userOf(account: Account | undefined): User | undefined {
+		return this.users.find((user) => user.id === account?.id);
 	}
 
 	private on<Body = unknown>(method: string, path: string, handler: (call: Call<Body>) => Reply) {
@@ -282,8 +329,24 @@ export class FakeCoreApi {
 
 		// Auth and users
 		this.on('GET', '/auth/me', ({ user }) => json(user));
+		// Like core-api: idempotent while pending; an active account, or an email another account has, is refused.
+		this.on<Schemas['RegisterRequest']>('POST', '/auth/register', ({ account, body }) => {
+			const { id, email } = account!;
+			if (this.users.some((user) => user.id === id || same(user.email, email))) {
+				return error(409, 'ALREADY_REGISTERED', 'This account is already registered');
+			}
+			if (this.pendingUsers.has(id)) return json({ status: 'pending' } satisfies Schemas['RegisterResponse']);
+			const name = body.name?.trim() ?? '';
+			if (name.length < 1 || name.length > 200) {
+				return error(422, 'VALIDATION_FAILED', 'Invalid request', [
+					{ field: 'name', message: 'Enter a name of 1 to 200 characters' },
+				]);
+			}
+			this.pendingUsers.set(id, { id, name, email, role: 'staff', firm: lawyer.firm });
+			return json({ status: 'pending' } satisfies Schemas['RegisterResponse'], 201);
+		});
 		this.on('GET', '/users', () =>
-			json({ items: firmUsers.map(({ id, name, role }) => ({ id, name, role })) } satisfies Schemas['FirmUserPage']),
+			json({ items: this.users.map(({ id, name, role }) => ({ id, name, role })) } satisfies Schemas['FirmUserPage']),
 		);
 
 		// Submissions and triage
@@ -315,7 +378,7 @@ export class FakeCoreApi {
 			this.triage(params, 'assign', (submission) => {
 				this.assignTo(
 					submission,
-					firmUsers.find((candidate) => candidate.id === body.userId)!,
+					this.users.find((candidate) => candidate.id === body.userId)!,
 				);
 				submission.status = 'triage';
 			}),
@@ -613,7 +676,7 @@ export class FakeCoreApi {
 		if (path.endsWith('/accounts:signInWithIdp')) {
 			// The popup's `urlResponse` names the chosen account (see `idpHandlerPage`).
 			const email = new URL(body.requestUri!).searchParams.get('email');
-			const account = accounts.find((candidate) => candidate.email === email)!;
+			const account = this.accounts.find((candidate) => candidate.email === email)!;
 			return fulfill(
 				route,
 				json({
@@ -628,19 +691,27 @@ export class FakeCoreApi {
 		}
 
 		if (path.endsWith('/accounts:signInWithPassword')) {
-			const user = firmUsers.find((candidate) => candidate.email === body.email);
-			if (!user)
+			const account = this.accounts.find((candidate) => candidate.email === body.email);
+			if (!account)
 				return fulfill(route, { status: 400, body: { error: { code: 400, message: 'INVALID_LOGIN_CREDENTIALS' } } });
-			return fulfill(route, json({ localId: user.id, email: user.email, registered: true, ...signedIn(user) }));
+			return fulfill(
+				route,
+				json({ localId: account.id, email: account.email, registered: true, ...signedIn(account) }),
+			);
 		}
 		if (path.endsWith('/accounts:lookup')) {
-			const account = accountFromToken(body.idToken)!;
+			const userId = userIdFromToken(body.idToken);
+			const account = this.accounts.find((candidate) => candidate.id === userId)!;
 			return fulfill(route, json({ users: [{ localId: account.id, email: account.email, emailVerified: true }] }));
 		}
 		if (path.endsWith('/token')) {
-			const user = accounts.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
-			const { idToken: id_token, refreshToken: refresh_token } = signedIn(user);
-			return fulfill(route, json({ id_token, refresh_token, expires_in: '3600', user_id: user.id }));
+			const user = this.accounts.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
+			// The SDK reads the new ID token from `access_token`, like Secure Token's real response.
+			const { idToken, refreshToken: refresh_token } = signedIn(user);
+			return fulfill(
+				route,
+				json({ access_token: idToken, id_token: idToken, refresh_token, expires_in: '3600', user_id: user.id }),
+			);
 		}
 		this.unhandled.push(`${request.method()} ${path}`);
 		return fulfill(route, { status: 501 });
@@ -697,17 +768,10 @@ function idToken(user: Account, provider: string): string {
 	return `${part({ alg: 'none', typ: 'JWT' })}.${part(claims)}.`;
 }
 
-function accountFromToken(token: string | undefined): Account | undefined {
+function userIdFromToken(token: string | undefined): string | undefined {
 	const claims = token?.split('.')[1];
 	if (!claims) return undefined;
-	const { user_id: userId } = JSON.parse(Buffer.from(claims, 'base64url').toString()) as { user_id?: string };
-	return accounts.find((account) => account.id === userId);
-}
-
-/** The firm user (core-api profile) a token's account has, if any: an unknown Google account has none. */
-function userFromToken(token: string | undefined): User | undefined {
-	const account = accountFromToken(token);
-	return firmUsers.find((user) => user.id === account?.id);
+	return (JSON.parse(Buffer.from(claims, 'base64url').toString()) as { user_id?: string }).user_id;
 }
 
 // The Firebase SDK opens the auth handler's iframe through `gapi.iframes`, sends it messages, and receives the popup's
@@ -759,8 +823,6 @@ function idpHandlerPage(choices: Account[]): string {
 		}
 	</script>`;
 }
-
-const firmUser = (request: Request) => userFromToken(request.headers().authorization?.replace(/^Bearer /, ''));
 
 // The app calls core-api, the emulator, and the bucket cross-origin, like it does in production.
 function cors(request: Request): Record<string, string> {

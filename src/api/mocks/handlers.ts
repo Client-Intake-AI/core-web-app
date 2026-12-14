@@ -82,6 +82,9 @@ export const handlers = [
 
 	// Auth and users
 	http.get<never, never, Schemas['MeResponse']>(url('/auth/me'), () => HttpResponse.json(lawyer)),
+	http.post<never, Schemas['RegisterRequest'], Schemas['RegisterResponse']>(url('/auth/register'), () =>
+		HttpResponse.json({ status: 'pending' }, { status: 201 }),
+	),
 	http.get<never, never, Schemas['FirmUserPage']>(url('/users'), () => HttpResponse.json({ items: users })),
 
 	// Submissions
@@ -249,3 +252,11 @@ export const handlers = [
 		);
 	}),
 ];
+
+/** `GET /auth/me` for an account a lawyer hasn't approved yet: `server.use(accountPendingHandler)` in a test. */
+export const accountPendingHandler = http.get<never, never, Schemas['ErrorResponse']>(url('/auth/me'), () =>
+	HttpResponse.json(
+		{ error: { code: 'ACCOUNT_PENDING', message: 'This account is waiting for approval' } },
+		{ status: 403 },
+	),
+);

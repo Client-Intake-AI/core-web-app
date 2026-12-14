@@ -110,6 +110,8 @@ const MESSAGES: Record<string, string> = {
 	CAPTCHA_UNAVAILABLE:
 		"We couldn't verify your request just now. Nothing was saved. Please try again in a few minutes.",
 	INTERNAL_SERVER_ERROR: GENERIC,
+	ACCOUNT_PENDING: 'This account is waiting for a lawyer at your firm to approve it.',
+	ALREADY_REGISTERED: 'An account with this email is already registered. Sign in instead.',
 };
 
 // Framework errors and codes this app doesn't know yet.

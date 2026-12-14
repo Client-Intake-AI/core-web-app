@@ -49,5 +49,10 @@ export function createFirebaseAuthClient(): AuthClient {
 				return null;
 			}
 		},
+		async refreshIdToken() {
+			const auth = firebaseAuth();
+			await auth.authStateReady();
+			await auth.currentUser?.getIdToken(true);
+		},
 	};
 }
