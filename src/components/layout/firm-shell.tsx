@@ -7,12 +7,22 @@ import type { ReactNode } from 'react';
 import type { components } from '@/api/generated/core-api';
 import { cn } from '@/lib/utils';
 
+import { PendingSignUpsCount } from './pending-sign-ups-count';
 import { UserMenu } from './user-menu';
 
-const navItems = [
+type NavItem = { href: string; label: string; badge?: ReactNode };
+
+const navItems: NavItem[] = [
 	{ href: '/firm/submissions', label: 'Submissions' },
 	{ href: '/firm/conflicts', label: 'Conflict list' },
 ];
+
+/** Lawyers only (CLAUDE.md rule 7): staff can't approve sign-ups, so they don't see the link or call its count. */
+const pendingSignUpsItem: NavItem = {
+	href: '/firm/team/pending',
+	label: 'Pending sign-ups',
+	badge: <PendingSignUpsCount />,
+};
 
 type FirmShellProps = {
 	children: ReactNode;
@@ -24,6 +34,7 @@ type FirmShellProps = {
 // `SessionGate` (src/auth) checks the session and passes the user.
 export function FirmShell({ children, user, onSignOut }: FirmShellProps) {
 	const pathname = usePathname();
+	const items = user?.role === 'lawyer' ? [...navItems, pendingSignUpsItem] : navItems;
 
 	return (
 		<div className="flex min-h-svh flex-col">
@@ -31,7 +42,7 @@ export function FirmShell({ children, user, onSignOut }: FirmShellProps) {
 				<div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-4">
 					<span className="font-semibold">Firm Portal</span>
 					<nav aria-label="Firm portal" className="flex gap-4 text-sm">
-						{navItems.map((item) => {
+						{items.map((item) => {
 							const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 							return (
 								<Link
@@ -39,11 +50,12 @@ export function FirmShell({ children, user, onSignOut }: FirmShellProps) {
 									href={item.href}
 									aria-current={isActive ? 'page' : undefined}
 									className={cn(
-										'rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+										'inline-flex items-center gap-1.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
 										isActive && 'font-medium text-foreground',
 									)}
 								>
 									{item.label}
+									{item.badge}
 								</Link>
 							);
 						})}

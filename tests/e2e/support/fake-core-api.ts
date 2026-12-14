@@ -101,9 +101,10 @@ export class FakeCoreApi {
 	private readonly routes: { method: string; route: string; pattern: RegExp; handler: Handler }[] = [];
 	/** Firebase accounts the fake emulator signs in (any password); core-api users are kept apart, below. */
 	private readonly accounts: Account[] = [...firmUsers, googleAccounts.unknown];
-	/** Active firm users, and registered accounts no lawyer has approved yet (by account ID). */
+	/** Active firm users; registered accounts no lawyer has approved yet, in sign-up order; rejected ones (by ID). */
 	private readonly users: User[] = [...firmUsers];
-	private readonly pendingUsers = new Map<string, User>();
+	private readonly pendingUsers = new Map<string, User & { registeredAt: string }>();
+	private readonly rejectedUsers = new Set<string>();
 
 	constructor() {
 		this.defineRoutes();
@@ -148,7 +149,7 @@ export class FakeCoreApi {
 	addPendingUser(email: string, name: string): User {
 		const { id } = this.addAccount(email);
 		const user: User = { id, name, email, role: 'staff', firm: lawyer.firm };
-		this.pendingUsers.set(id, user);
+		this.pendingUsers.set(id, { ...user, registeredAt: now() });
 		return user;
 	}
 
@@ -342,12 +343,56 @@ export class FakeCoreApi {
 					{ field: 'name', message: 'Enter a name of 1 to 200 characters' },
 				]);
 			}
-			this.pendingUsers.set(id, { id, name, email, role: 'staff', firm: lawyer.firm });
+			this.pendingUsers.set(id, { id, name, email, role: 'staff', firm: lawyer.firm, registeredAt: now() });
 			return json({ status: 'pending' } satisfies Schemas['RegisterResponse'], 201);
 		});
 		this.on('GET', '/users', () =>
 			json({ items: this.users.map(({ id, name, role }) => ({ id, name, role })) } satisfies Schemas['FirmUserPage']),
 		);
+
+		// Pending sign-ups (PRI-63): lawyers only (role alone), oldest first, keyset-paginated (the cursor is an offset).
+		this.on('GET', '/users/pending', ({ user, query }) => {
+			if (user?.role !== 'lawyer') return error(403, 'FORBIDDEN', 'Lawyers only');
+			const start = Number(query.get('cursor') ?? 0);
+			const end = start + Number(query.get('limit') ?? 25);
+			const pending = [...this.pendingUsers.values()];
+			return json({
+				items: pending
+					.slice(start, end)
+					.map(({ id, name, email, registeredAt }) => ({ id, name, email, registeredAt })),
+				nextCursor: end < pending.length ? String(end) : undefined,
+			} satisfies Schemas['PendingUserPage']);
+		});
+		this.on<Schemas['ApproveRequest']>('POST', '/users/:id/approve', ({ user, params, body }) => {
+			if (user?.role !== 'lawyer') return error(403, 'FORBIDDEN', 'Lawyers only');
+			const pending = this.pendingUsers.get(params.id!);
+			if (!pending) return error(409, 'INVALID_STATE', 'This user is not pending');
+			const lsoNumber = body.lsoNumber?.trim();
+			if (body.role !== 'lawyer' && body.role !== 'staff') {
+				return error(422, 'VALIDATION_FAILED', 'Invalid request', [
+					{ field: 'role', message: 'Choose lawyer or staff' },
+				]);
+			}
+			if (body.role === 'lawyer' && !lsoNumber) {
+				return error(422, 'VALIDATION_FAILED', 'Invalid request', [
+					{ field: 'lsoNumber', message: 'Enter the LSO number' },
+				]);
+			}
+			const { id, name, email, firm } = pending;
+			const active: User = { id, name, email, firm, role: body.role, ...(body.role === 'lawyer' && { lsoNumber }) };
+			this.pendingUsers.delete(params.id!);
+			this.users.push(active);
+			return json({ id, name, role: active.role, lsoNumber } satisfies Schemas['ApprovedUserView']);
+		});
+		// Like core-api: rejecting a rejected user again only retries disabling the sign-in account.
+		this.on('POST', '/users/:id/reject', ({ user, params }) => {
+			if (user?.role !== 'lawyer') return error(403, 'FORBIDDEN', 'Lawyers only');
+			if (!this.pendingUsers.delete(params.id!) && !this.rejectedUsers.has(params.id!)) {
+				return error(409, 'INVALID_STATE', 'This user is active');
+			}
+			this.rejectedUsers.add(params.id!);
+			return json({ id: params.id!, status: 'rejected' } satisfies Schemas['RejectedUserView']);
+		});
 
 		// Submissions and triage
 		this.on('GET', '/submissions', ({ query }) => {
@@ -700,6 +745,9 @@ export class FakeCoreApi {
 			const account = this.accounts.find((candidate) => candidate.email === body.email);
 			if (!account)
 				return fulfill(route, { status: 400, body: { error: { code: 400, message: 'INVALID_LOGIN_CREDENTIALS' } } });
+			// A rejected sign-up's account is disabled (core-api's reject).
+			if (this.rejectedUsers.has(account.id))
+				return fulfill(route, { status: 400, body: { error: { code: 400, message: 'USER_DISABLED' } } });
 			return fulfill(
 				route,
 				json({ localId: account.id, email: account.email, registered: true, ...signedIn(account) }),

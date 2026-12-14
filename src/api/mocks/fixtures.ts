@@ -28,6 +28,22 @@ export const users: Schemas['FirmUserView'][] = [
 	{ id: staff.id, name: staff.name, role: 'staff' },
 ];
 
+/** Sign-ups waiting for a lawyer's approval, oldest first (`GET /users/pending`). */
+export const pendingUsers: [Schemas['PendingUserView'], Schemas['PendingUserView']] = [
+	{
+		id: '7d2c4f0e-5b1a-4c3e-9f8d-2a6b1c0e9d31',
+		name: 'Riley Newhire',
+		email: 'riley.newhire@example.test',
+		registeredAt: '2026-12-13T15:00:00Z',
+	},
+	{
+		id: '7d2c4f0e-5b1a-4c3e-9f8d-2a6b1c0e9d32',
+		name: 'Jordan Applicant',
+		email: 'jordan.applicant@example.test',
+		registeredAt: '2026-12-14T09:30:00Z',
+	},
+];
+
 const conflictRecord: Schemas['ConflictRecordView'] = {
 	id: '00000000-0000-4000-8000-000000000301',
 	name: 'Example Property Management Inc.',
