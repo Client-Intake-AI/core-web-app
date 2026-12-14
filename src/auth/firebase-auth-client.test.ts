@@ -1,5 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+	connectAuthEmulator,
+	createUserWithEmailAndPassword,
+	getAuth,
+	GoogleAuthProvider,
+	signInWithPopup,
+} from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emulatorFirebaseConfig, firebaseConfig } from '@/lib/firebase-config';
@@ -20,9 +26,10 @@ vi.mock('firebase/auth', () => ({
 	getAuth: vi.fn(() => auth),
 	GoogleAuthProvider: vi.fn(),
 	connectAuthEmulator: vi.fn(),
+	createUserWithEmailAndPassword: vi.fn(),
 	onAuthStateChanged: vi.fn(),
 	signInWithEmailAndPassword: vi.fn(),
-	signInWithPopup: vi.fn(),
+	signInWithPopup: vi.fn(() => Promise.resolve({ user: { displayName: 'Morgan Google' } })),
 	signOut: vi.fn(),
 }));
 
@@ -79,10 +86,23 @@ describe('createFirebaseAuthClient', () => {
 		expect(initializeApp).toHaveBeenLastCalledWith(emulatorFirebaseConfig);
 	});
 
-	it("signs in with Google through the SDK's popup", async () => {
-		await createFirebaseAuthClient().signInWithGoogle();
+	it("signs in with Google through the SDK's popup, and gives the Google profile's name", async () => {
+		expect(await createFirebaseAuthClient().signInWithGoogle()).toEqual({ displayName: 'Morgan Google' });
 
 		expect(signInWithPopup).toHaveBeenCalledWith(auth, expect.any(GoogleAuthProvider));
+	});
+
+	it('creates an email and password account through the SDK', async () => {
+		await createFirebaseAuthClient().signUp('new@example.test', 'a-password');
+
+		expect(createUserWithEmailAndPassword).toHaveBeenCalledWith(auth, 'new@example.test', 'a-password');
+	});
+
+	it("rejects with the SDK's error when the email already has an account", async () => {
+		const inUse = Object.assign(new Error('Firebase: Error'), { code: 'auth/email-already-in-use' });
+		vi.mocked(createUserWithEmailAndPassword).mockRejectedValueOnce(inUse);
+
+		await expect(createFirebaseAuthClient().signUp('new@example.test', 'a-password')).rejects.toBe(inUse);
 	});
 
 	it("rejects with the SDK's error when the Google popup fails", async () => {

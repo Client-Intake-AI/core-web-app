@@ -1,5 +1,7 @@
 export const LOGIN_PATH = '/firm/login';
 
+export const SIGN_UP_PATH = '/firm/sign-up';
+
 /** Where a signed-in account that a lawyer hasn't approved yet waits (`GET /auth/me` answers 403 `ACCOUNT_PENDING`). */
 export const PENDING_PATH = '/firm/pending';
 

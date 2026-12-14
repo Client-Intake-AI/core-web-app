@@ -9,10 +9,16 @@ export type AuthClient = {
 	/** Resolves once signed in. Rejects with the SDK's error (its `code` says why; see `signInErrorMessage`). */
 	signIn(email: string, password: string): Promise<void>;
 	/**
-	 * Signs in through Google's popup. Resolves once signed in; rejects with the SDK's error like `signIn` (e.g.
-	 * `auth/popup-closed-by-user`). It never makes a firm user: core-api decides that, so `GET /auth/me` still checks.
+	 * Creates a Firebase account and signs in to it. Rejects with the SDK's error (e.g. `auth/email-already-in-use`).
+	 * It never makes a firm user: the sign-up page then registers it with core-api (`POST /auth/register`).
 	 */
-	signInWithGoogle(): Promise<void>;
+	signUp(email: string, password: string): Promise<void>;
+	/**
+	 * Signs in through Google's popup, and gives the Google profile's name (to prefill sign-up). Rejects with the SDK's
+	 * error like `signIn` (e.g. `auth/popup-closed-by-user`). It never makes a firm user: core-api decides that, so
+	 * `GET /auth/me` still checks.
+	 */
+	signInWithGoogle(): Promise<{ displayName: string | null }>;
 	signOut(): Promise<void>;
 	/**
 	 * Calls `listener` with whether a user is signed in: once the stored session has been read, then on every change

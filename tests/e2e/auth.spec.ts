@@ -136,3 +136,53 @@ test("the pending page's Sign out ends the session on the sign-in page", async (
 	await page.goto('/firm/pending');
 	await expect(page).toHaveURL('/firm/login');
 });
+
+test('signing up with email and password registers the account and waits for approval', async ({ page, api }) => {
+	await page.goto('/firm/sign-up');
+
+	await page.getByLabel('Full name').fill('Riley Newhire');
+	await page.getByLabel('Email').fill('riley.newhire@example.test');
+	await page.getByLabel(/^Password/).fill('synthetic-password');
+	await page.getByLabel('Confirm password').fill('synthetic-password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+
+	await expect(page).toHaveURL('/firm/pending');
+	await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible();
+	expect(api.bodies('POST /auth/register')).toEqual([{ name: 'Riley Newhire' }]);
+});
+
+test("signing up with Google confirms the profile's name, then waits for approval", async ({ page, api }) => {
+	await page.goto('/firm/sign-up');
+
+	const popup = page.waitForEvent('popup');
+	await page.getByRole('button', { name: 'Sign up with Google' }).click();
+	await (await popup).getByRole('button', { name: googleAccounts.unknown.email }).click();
+	await expect(page.getByLabel('Full name')).toHaveValue('Morgan Google');
+	await page.getByRole('button', { name: 'Finish signing up' }).click();
+
+	await expect(page).toHaveURL('/firm/pending');
+	expect(api.bodies('POST /auth/register')).toEqual([{ name: 'Morgan Google' }]);
+});
+
+test('signing up with an email that has an account points to sign-in', async ({ page }) => {
+	await page.goto('/firm/sign-up');
+
+	await page.getByLabel('Full name').fill('Sam Again');
+	await page.getByLabel('Email').fill(staff.email);
+	await page.getByLabel(/^Password/).fill('synthetic-password');
+	await page.getByLabel('Confirm password').fill('synthetic-password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+
+	await expect(page.getByRole('alert').filter({ hasText: 'An account with this email exists.' })).toBeVisible();
+	await page.getByRole('link', { name: 'Sign in instead.' }).click();
+	await expect(page).toHaveURL('/firm/login');
+});
+
+test('the sign-in and sign-up pages link to each other', async ({ page }) => {
+	await page.goto('/firm/login');
+
+	await page.getByRole('link', { name: 'Create an account' }).click();
+	await expect(page).toHaveURL('/firm/sign-up');
+	await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+	await expect(page).toHaveURL('/firm/login');
+});

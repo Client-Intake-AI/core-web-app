@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { env } from '@/lib/env';
-import { LOGIN_PATH, loginPathReturningTo } from '@/lib/login-redirect';
+import { LOGIN_PATH, loginPathReturningTo, SIGN_UP_PATH } from '@/lib/login-redirect';
 
 import { createQueryClient } from './query-client';
 
@@ -15,7 +15,7 @@ const MockGate = dynamic(() => import('./mocks/mock-gate').then((module) => modu
 
 /**
  * Wraps the app: the TanStack Query client, the sign-in redirect on 401, and (when on) the browser mocks. The
- * sign-in page clears every cached query, so no client data stays in memory once the user is sent there (by a 401
+ * sign-in and sign-up pages clear every cached query, so no client data stays in memory once the user is sent there (by a 401
  * or by signing out).
  */
 export function ApiProvider({ children }: { children: ReactNode }) {
@@ -25,13 +25,14 @@ export function ApiProvider({ children }: { children: ReactNode }) {
 		// The sign-in page signs out of Firebase when it opens (`LoginForm`).
 		createQueryClient(() => {
 			const { pathname, search } = window.location;
-			if (pathname === LOGIN_PATH) return;
+			// Both pages handle a 401 themselves (it means "no core-api user yet" there).
+			if (pathname === LOGIN_PATH || pathname === SIGN_UP_PATH) return;
 			router.replace(loginPathReturningTo(pathname + search));
 		}),
 	);
 
 	useEffect(() => {
-		if (pathname === LOGIN_PATH) queryClient.clear();
+		if (pathname === LOGIN_PATH || pathname === SIGN_UP_PATH) queryClient.clear();
 	}, [pathname, queryClient]);
 
 	const app = <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;

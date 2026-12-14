@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ACCOUNT_NOT_ALLOWED, signInErrorMessage } from './sign-in-error';
+import { ACCOUNT_NOT_ALLOWED, EMAIL_IN_USE, signInErrorMessage } from './sign-in-error';
 
 const firebaseError = (code: string) => Object.assign(new Error('Firebase: Error'), { code });
 
@@ -41,6 +41,14 @@ describe('signInErrorMessage', () => {
 		expect(signInErrorMessage(firebaseError('auth/account-exists-with-different-credential'))).toBe(
 			'Sign in with your email and password.',
 		);
+	});
+
+	it('says an account with the email exists when signing up', () => {
+		expect(signInErrorMessage(firebaseError('auth/email-already-in-use'))).toBe(EMAIL_IN_USE);
+	});
+
+	it('asks for a stronger password when Firebase refuses it', () => {
+		expect(signInErrorMessage(firebaseError('auth/weak-password'))).toMatch(/stronger password/);
 	});
 
 	it.each([firebaseError('auth/internal-error'), new Error('boom'), 'nope', null])(

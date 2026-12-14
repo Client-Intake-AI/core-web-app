@@ -27,8 +27,8 @@ const TEST_CAPTCHA_TOKEN = 'test-captcha-pass';
 
 const firmUsers: readonly User[] = [lawyer, staff];
 
-/** A Firebase account: a firm user's, or one core-api has no profile for. */
-type Account = { id: string; email: string };
+/** A Firebase account: a firm user's, or one core-api has no profile for. `name` is a Google profile's name. */
+type Account = { id: string; email: string; name?: string };
 
 /**
  * The Google accounts the fake emulator's sign-in popup offers (its button names are the emails): the lawyer's, linked
@@ -36,7 +36,7 @@ type Account = { id: string; email: string };
  */
 export const googleAccounts = {
 	provisioned: { id: lawyer.id, email: lawyer.email },
-	unknown: { id: 'google-unknown', email: 'unknown.person@example.test' },
+	unknown: { id: 'google-unknown', email: 'unknown.person@example.test', name: 'Morgan Google' },
 } satisfies Record<string, Account>;
 
 /** Where the Firebase SDK loads Google's `gapi` from, to talk to the auth handler before a popup sign-in. */
@@ -690,6 +690,12 @@ export class FakeCoreApi {
 			);
 		}
 
+		if (path.endsWith('/accounts:signUp')) {
+			if (this.accounts.some((candidate) => same(candidate.email, body.email!)))
+				return fulfill(route, { status: 400, body: { error: { code: 400, message: 'EMAIL_EXISTS' } } });
+			const account = this.addAccount(body.email!);
+			return fulfill(route, json({ localId: account.id, email: account.email, ...signedIn(account) }));
+		}
 		if (path.endsWith('/accounts:signInWithPassword')) {
 			const account = this.accounts.find((candidate) => candidate.email === body.email);
 			if (!account)
@@ -702,7 +708,8 @@ export class FakeCoreApi {
 		if (path.endsWith('/accounts:lookup')) {
 			const userId = userIdFromToken(body.idToken);
 			const account = this.accounts.find((candidate) => candidate.id === userId)!;
-			return fulfill(route, json({ users: [{ localId: account.id, email: account.email, emailVerified: true }] }));
+			const { id: localId, email, name: displayName } = account;
+			return fulfill(route, json({ users: [{ localId, email, displayName, emailVerified: true }] }));
 		}
 		if (path.endsWith('/token')) {
 			const user = this.accounts.find((candidate) => body.refresh_token === `refresh-${candidate.id}`)!;
