@@ -26,7 +26,7 @@ export async function signIn(page: Page, user: components['schemas']['MeResponse
 	await page.goto('/firm/login');
 	await page.getByLabel('Email').fill(user.email);
 	await page.getByLabel('Password').fill('synthetic-password');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page).toHaveURL('/firm/submissions');
 }
 

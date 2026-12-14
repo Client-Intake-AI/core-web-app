@@ -24,6 +24,25 @@ describe('signInErrorMessage', () => {
 		expect(signInErrorMessage(firebaseError('auth/network-request-failed'))).toMatch(/check your connection/i);
 	});
 
+	it.each(['auth/popup-closed-by-user', 'auth/cancelled-popup-request'])(
+		'shows nothing when the user closes or replaces the Google popup (%s)',
+		(code) => {
+			expect(signInErrorMessage(firebaseError(code))).toBeNull();
+		},
+	);
+
+	it('asks the user to allow pop-ups when the browser blocks the Google popup', () => {
+		expect(signInErrorMessage(firebaseError('auth/popup-blocked'))).toBe(
+			'Allow pop-ups for this site, then try again.',
+		);
+	});
+
+	it('points to email and password when the address already signs in that way', () => {
+		expect(signInErrorMessage(firebaseError('auth/account-exists-with-different-credential'))).toBe(
+			'Sign in with your email and password.',
+		);
+	});
+
 	it.each([firebaseError('auth/internal-error'), new Error('boom'), 'nope', null])(
 		'falls back to a generic message for %s',
 		(error) => {

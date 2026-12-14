@@ -42,4 +42,12 @@ describe('createMockAuthClient', () => {
 
 		expect(listener).toHaveBeenCalledTimes(1);
 	});
+
+	it('signs in with Google as the same mock user', async () => {
+		const client = createMockAuthClient();
+
+		await client.signInWithGoogle();
+
+		expect(await client.getIdToken()).toBe('mock-id-token');
+	});
 });

@@ -13,10 +13,17 @@ const messages: Record<string, string> = {
 	'auth/user-disabled': ACCOUNT_NOT_ALLOWED,
 	'auth/too-many-requests': 'Too many sign-in attempts. Wait a few minutes, then try again.',
 	'auth/network-request-failed': "Couldn't reach the sign-in service. Check your connection, then try again.",
+	// Google sign-in (popup). An email account and a Google account with the same address can't both sign in.
+	'auth/popup-blocked': 'Allow pop-ups for this site, then try again.',
+	'auth/account-exists-with-different-credential': 'Sign in with your email and password.',
 };
 
-/** The message for a failed Firebase sign-in. */
-export function signInErrorMessage(error: unknown): string {
+// The user closed the Google popup, or opened another one: they know, so there's nothing to say.
+const silent = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request']);
+
+/** The message for a failed Firebase sign-in, or null when the user cancelled it and nothing should show. */
+export function signInErrorMessage(error: unknown): string | null {
 	const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+	if (typeof code === 'string' && silent.has(code)) return null;
 	return (typeof code === 'string' && messages[code]) || 'Sign-in failed. Try again.';
 }
