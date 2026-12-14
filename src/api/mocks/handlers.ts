@@ -86,6 +86,34 @@ export const handlers = [
 		HttpResponse.json({ status: 'pending' }, { status: 201 }),
 	),
 	http.get<never, never, Schemas['FirmUserPage']>(url('/users'), () => HttpResponse.json({ items: users })),
+	// Pending sign-ups and their approval (PRI-63). Synthetic; the approval page (PRI-65) will build on these.
+	http.get<never, never, Schemas['PendingUserPage']>(url('/users/pending'), () =>
+		HttpResponse.json({
+			items: [
+				{
+					id: '7d2c4f0e-5b1a-4c3e-9f8d-2a6b1c0e9d31',
+					name: 'Riley Newhire',
+					email: 'riley.newhire@example.test',
+					registeredAt: '2026-12-14T15:00:00Z',
+				},
+			],
+		}),
+	),
+	http.post<IdParams, Schemas['ApproveRequest'], Schemas['ApprovedUserView']>(
+		url('/users/:id/approve'),
+		async ({ params, request }) => {
+			const { role, lsoNumber } = await request.json();
+			return HttpResponse.json({
+				id: params.id,
+				name: 'Riley Newhire',
+				role: role ?? 'staff',
+				...(role === 'lawyer' && lsoNumber ? { lsoNumber } : {}),
+			});
+		},
+	),
+	http.post<IdParams, never, Schemas['RejectedUserView']>(url('/users/:id/reject'), ({ params }) =>
+		HttpResponse.json({ id: params.id, status: 'rejected' }),
+	),
 
 	// Submissions
 	// Applies the queue's filters (combinable, like core-api) to the fixtures; one page.
