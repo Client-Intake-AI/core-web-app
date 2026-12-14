@@ -371,4 +371,10 @@ describe('LoginForm', () => {
 		finish();
 		await waitFor(() => expect(replace).toHaveBeenCalled());
 	});
+
+	it('links to the sign-up page', () => {
+		renderLogin();
+
+		expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/firm/sign-up');
+	});
 });

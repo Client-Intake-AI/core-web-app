@@ -43,10 +43,18 @@ describe('createMockAuthClient', () => {
 		expect(listener).toHaveBeenCalledTimes(1);
 	});
 
-	it('signs in with Google as the same mock user', async () => {
+	it('signs in with Google as the same mock user, with a synthetic profile name', async () => {
 		const client = createMockAuthClient();
 
-		await client.signInWithGoogle();
+		expect(await client.signInWithGoogle()).toEqual({ displayName: 'Morgan Google' });
+
+		expect(await client.getIdToken()).toBe('mock-id-token');
+	});
+
+	it('signs up as the same mock user', async () => {
+		const client = createMockAuthClient();
+
+		await client.signUp('new@example.test', 'any');
 
 		expect(await client.getIdToken()).toBe('mock-id-token');
 	});

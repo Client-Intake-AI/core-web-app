@@ -19,16 +19,25 @@ const schema = z.object({ name: registrationNameSchema });
 
 /**
  * Shown on the sign-in page when Firebase signed the user in but core-api has no user for the account (a 401 from
- * `GET /auth/me`): an account whose sign-up stopped before it was registered. It registers it as pending and opens
- * the pending page. core-api refuses (403) a rejected or disabled account: `onRefused` says so.
+ * `GET /auth/me`): an account whose sign-up stopped before it was registered. Also on the sign-up page after Google,
+ * with the Google profile's name to confirm (`defaultName`). It registers the account as pending and opens the
+ * pending page. core-api refuses (403) a rejected or disabled account: `onRefused` says so.
  */
-export function FinishSignUpForm({ onCancel, onRefused }: { onCancel: () => void; onRefused: () => void }) {
+export function FinishSignUpForm({
+	defaultName = '',
+	onCancel,
+	onRefused,
+}: {
+	defaultName?: string;
+	onCancel: () => void;
+	onRefused: () => void;
+}) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
 	const [error, setError] = useState<unknown>(null);
 	const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
 		resolver: zodResolver(schema),
-		defaultValues: { name: '' },
+		defaultValues: { name: defaultName },
 	});
 	const nameError = form.formState.errors.name?.message;
 

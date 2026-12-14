@@ -3,6 +3,7 @@
 import { Alert02Icon, GoogleIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 
@@ -12,7 +13,7 @@ import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PENDING_PATH, safeReturnPath } from '@/lib/login-redirect';
+import { PENDING_PATH, safeReturnPath, SIGN_UP_PATH } from '@/lib/login-redirect';
 
 import { authClient } from './auth-client';
 import { currentUserQuery } from './current-user';
@@ -127,11 +128,17 @@ export function LoginForm({ next }: { next: string | undefined }) {
 				variant="outline"
 				className="w-full"
 				disabled={pending}
-				onClick={() => void signInWith(() => authClient.signInWithGoogle())}
+				onClick={() => void signInWith(async () => void (await authClient.signInWithGoogle()))}
 			>
 				<HugeiconsIcon icon={GoogleIcon} strokeWidth={2} aria-hidden />
 				Sign in with Google
 			</Button>
+			<p className="text-sm text-muted-foreground">
+				New to the portal?{' '}
+				<Link href={SIGN_UP_PATH} className="underline underline-offset-3 hover:text-foreground">
+					Create an account
+				</Link>
+			</p>
 		</div>
 	);
 }
