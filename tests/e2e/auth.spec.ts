@@ -22,3 +22,12 @@ test('signing in opens the submission queue', async ({ page, api }) => {
 
 	await expect(page.getByRole('link', { name: submission.client.name })).toBeVisible();
 });
+
+test('the "Firm sign in" link on the home page opens the sign-in page', async ({ page }) => {
+	await page.goto('/');
+
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Firm sign in' }).click();
+
+	await expect(page).toHaveURL('/firm/login');
+	await expect(page.getByRole('heading', { level: 1, name: 'Firm sign in' })).toBeVisible();
+});
