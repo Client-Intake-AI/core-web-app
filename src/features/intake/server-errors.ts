@@ -28,3 +28,13 @@ export function serverFieldErrors(
 		return name ? [{ name, message: message.charAt(0).toUpperCase() + message.slice(1) }] : [];
 	});
 }
+
+/**
+ * What to show when core-api refused the stored wording (`questions…`), or undefined: the client can't fix that, so
+ * it's said plainly instead of pointing at fields.
+ */
+export function questionsErrorMessage(fields: readonly FieldError[]): string | undefined {
+	return fields.some(({ field }) => field === 'questions' || field.startsWith('questions['))
+		? "Something went wrong on our side, and your request wasn't sent. Please try again later."
+		: undefined;
+}

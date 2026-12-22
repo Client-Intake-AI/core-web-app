@@ -4,16 +4,13 @@ import { answerSections } from './answer-rows';
 
 type Submission = components['schemas']['SubmissionDetail'];
 
-/** The client's answers as submitted, labelled by the submission's own question-set version. */
+/** The client's answers as submitted, labelled with the wording the client saw. */
 export function AnswersSection({ submission }: { submission: Submission }) {
-	const sections = answerSections(submission.matterType, submission.answersSchemaVersion, submission.answers);
+	const sections = answerSections(submission.questions, submission.answers);
 	return (
 		<section aria-labelledby="answers-heading" className="flex flex-col gap-4">
 			<h2 id="answers-heading" className="text-lg font-semibold">
-				Intake answers{' '}
-				<span className="text-sm font-normal text-muted-foreground">
-					(question set v{submission.answersSchemaVersion})
-				</span>
+				Intake answers
 			</h2>
 			{sections.map((section) => (
 				<div key={section.title} className="flex flex-col gap-2">

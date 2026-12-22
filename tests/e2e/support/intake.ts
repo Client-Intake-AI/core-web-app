@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 import { disclaimer } from '@/content/disclaimer';
 
-// Steps through the public "Get a Case Review" form (question set v2) the way a client does. Synthetic answers only.
+// Steps through the public "Get a Case Review" form the way a client does. Synthetic answers only.
 
 export const next = (page: Page) => page.getByRole('button', { name: 'Next' }).click();
 

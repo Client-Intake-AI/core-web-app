@@ -30,9 +30,20 @@ describe('mock handlers', () => {
 
 	// Each request goes through the real fetch, so it reaches the mock server started in vitest.setup.ts, which fails
 	// the test for a request no handler answers.
+	// Like core-api, the intake mock checks its body (`intake-checks.ts`).
+	const validBodies: Record<string, unknown> = {
+		'/public/intake': {
+			answers: { occurredOn: 'Last week', narrative: 'A synthetic account of what happened.' },
+			questions: [
+				{ key: 'occurredOn', label: 'When?', kind: 'text' },
+				{ key: 'narrative', label: 'What happened?', kind: 'text' },
+			],
+		},
+	};
+
 	it.each(operations)('answers %s %s with a success', async (method, path) => {
 		const url = `http://localhost:8080${path.replaceAll(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000000')}`;
-		const body = method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify({});
+		const body = method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify(validBodies[path] ?? {});
 
 		// The CAPTCHA token is for the public writes, which refuse a request without one, like core-api.
 		const headers = { 'Content-Type': 'application/json', 'X-Captcha-Token': 'test-captcha-pass' };

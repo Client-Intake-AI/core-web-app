@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { submission, submissionV1 } from '@/api/mocks/fixtures';
+import type { components } from '@/api/generated/core-api';
+import { collisionSubmission, submission } from '@/api/mocks/fixtures';
 
 import { answerSections } from './answer-rows';
+
+type StoredQuestion = components['schemas']['IntakeQuestion'];
 
 const keysShown = (sections: ReturnType<typeof answerSections>) =>
 	sections.flatMap((section) => section.rows.map((row) => row.key));
 
+const YES_NO = [
+	{ value: 'yes', label: 'Yes' },
+	{ value: 'no', label: 'No' },
+];
+
 describe('answerSections', () => {
-	it('labels a v2 submission with question set v2, by section, and shows every answer', () => {
-		const sections = answerSections('pi_slip_and_fall', '2', submission.answers);
+	it('labels each answer with its stored wording, by section, and shows every answer', () => {
+		const sections = answerSections(submission.questions, submission.answers);
 
 		expect(sections.map((section) => section.title)).toEqual(['About the fall', 'Injuries and next steps']);
 		expect(sections[0]!.rows).toContainEqual({
@@ -17,70 +25,92 @@ describe('answerSections', () => {
 			label: "The property owner's name",
 			value: ['Example Property Management Inc.'],
 		});
-		expect(sections[0]!.rows).toContainEqual({
-			key: 'photosOrVideo',
-			label: 'Are there any photos or video of the area or your fall?',
-			value: 'Yes',
-		});
 		expect(keysShown(sections).sort()).toEqual(Object.keys(submission.answers).sort());
 	});
 
-	it('labels the v2-only collision questions', () => {
-		const answers = {
-			otherDriverInsurer: 'Example Insurance Co.',
-			otherDriverDetails: 'Plate ABCD 123',
-			policeReportFiled: 'unsure',
-		};
-		const rows = answerSections('pi_motor_vehicle', '2', answers).flatMap((section) => section.rows);
+	it('keeps the stored order, not the order of the answers or of today’s questionnaire', () => {
+		const questions: StoredQuestion[] = [
+			{ key: 'zeta', label: 'Asked first', section: 'One', kind: 'text' },
+			{ key: 'alpha', label: 'Asked second', section: 'One', kind: 'text' },
+			{ key: 'narrative', label: 'Asked third', section: 'Two', kind: 'text' },
+		];
+		const sections = answerSections(questions, { narrative: 'Third', alpha: 'Second', zeta: 'First' });
 
-		expect(rows.map((row) => [row.label, row.value])).toEqual([
-			['Was a police report filed? If so, attach it here', 'Not sure'],
-			['Their insurance company', 'Example Insurance Co.'],
-			['Their phone number, licence plate, and policy number, if you have them', 'Plate ABCD 123'],
+		expect(sections).toEqual([
+			{
+				title: 'One',
+				rows: [
+					{ key: 'zeta', label: 'Asked first', value: 'First' },
+					{ key: 'alpha', label: 'Asked second', value: 'Second' },
+				],
+			},
+			{ title: 'Two', rows: [{ key: 'narrative', label: 'Asked third', value: 'Third' }] },
 		]);
 	});
 
-	it('labels the v2-only slip-and-fall owner questions', () => {
-		const rows = answerSections('pi_slip_and_fall', '2', { ownerInfoKnown: 'no', ownerDetails: 'Unknown' }).flatMap(
-			(section) => section.rows,
-		);
+	it('groups by section in the order sections first appear, and skips unanswered questions', () => {
+		const questions: StoredQuestion[] = [
+			{ key: 'a', label: 'A', section: 'First', kind: 'text' },
+			{ key: 'b', label: 'B', section: 'Second', kind: 'text' },
+			{ key: 'c', label: 'C', section: 'First', kind: 'text' },
+			{ key: 'd', label: 'D', section: 'Third', kind: 'text' },
+			{ key: 'e', label: 'E', kind: 'text' },
+		];
+		const sections = answerSections(questions, { a: '1', b: '2', c: '3', e: '5' });
 
-		expect(rows.map((row) => row.label)).toEqual([
-			'Do you have the information of the owner of the property?',
-			'Their contact details',
+		expect(sections.map((section) => [section.title, section.rows.map((row) => row.key)])).toEqual([
+			['First', ['a', 'c']],
+			['Second', ['b']],
+			['Other questions', ['e']],
 		]);
 	});
 
-	it('labels a v1 submission with question set v1, including each vehicle, and shows every answer', () => {
-		const sections = answerSections('pi_motor_vehicle', '1', submissionV1.answers);
+	it('shows a choice answer by its stored choice label, and a value outside the choices as stored', () => {
+		const questions: StoredQuestion[] = [
+			{ key: 'hazardReported', label: 'Was it reported?', section: 'S', kind: 'choice', choices: YES_NO },
+			{ key: 'photos', label: 'Any photos?', section: 'S', kind: 'choice', choices: YES_NO },
+			{ key: 'helpers', label: 'Who helped?', section: 'S', kind: 'choiceSet', choices: YES_NO },
+		];
+		const rows = answerSections(questions, { hazardReported: 'yes', photos: 'maybe', helpers: ['no', 'x'] })[0]!.rows;
+
+		expect(rows.map((row) => row.value)).toEqual(['Yes', 'maybe', ['No', 'x']]);
+	});
+
+	it('labels each group entry with the stored field labels, and shows fields the wording lacks by key', () => {
+		const sections = answerSections(collisionSubmission.questions, collisionSubmission.answers);
 		const rows = sections.flatMap((section) => section.rows);
 
-		expect(sections.map((section) => section.title)).toEqual([
-			'What happened',
-			'About the collision',
-			'Injuries and next steps',
-		]);
-		expect(rows).toContainEqual({
-			key: 'othersInvolved',
-			label: 'Is anyone else involved?',
-			value: ['Example Insurance Co.'],
-		});
 		expect(rows).toContainEqual({
 			key: 'vehicles[1].actions',
-			label: 'Vehicle 2: What this driver did',
+			label: 'Vehicles involved (2): What this driver did',
 			value: 'Ran the red light',
 		});
 		expect(rows).toContainEqual({
 			key: 'vehicles[0].directionOfTravel',
-			label: 'Vehicle 1: Direction of travel',
+			label: 'Vehicles involved (1): Direction of travel',
 			value: 'Northbound',
 		});
-		expect(rows).toContainEqual({ key: 'reportedIncident', label: 'Reported the incident', value: 'Not sure' });
-		expect(sections.find((section) => section.title === 'Other answers')).toBeUndefined();
+		const extra = answerSections(
+			[
+				{
+					key: 'vehicles',
+					label: 'Vehicles',
+					section: 'S',
+					kind: 'group',
+					fields: [{ key: 'driver', label: 'Driver' }],
+				},
+			],
+			{ vehicles: [{ driver: 'Sam', colour: 'Red' }] },
+		)[0]!.rows;
+		expect(extra).toEqual([
+			{ key: 'vehicles[0].driver', label: 'Vehicles (1): Driver', value: 'Sam' },
+			{ key: 'vehicles[0].colour', label: 'Vehicles (1): colour', value: 'Red' },
+		]);
 	});
 
-	it('shows keys the version doesn’t have under their own name, rather than hiding them', () => {
-		const sections = answerSections('pi_slip_and_fall', '2', { injuries: 'A sprain', causeOfFall: 'Ice', extra: 3 });
+	it('shows answers whose key the stored wording doesn’t list under "Other answers", rather than hiding them', () => {
+		const questions: StoredQuestion[] = [{ key: 'injuries', label: 'Injuries', section: 'S', kind: 'text' }];
+		const sections = answerSections(questions, { injuries: 'A sprain', causeOfFall: 'Ice', extra: 3 });
 
 		expect(sections.at(-1)).toEqual({
 			title: 'Other answers',
@@ -91,17 +121,9 @@ describe('answerSections', () => {
 		});
 	});
 
-	it('shows every answer plainly for a version this app doesn’t know', () => {
-		const sections = answerSections('pi_slip_and_fall', '99', { narrative: 'Something happened to me.' });
-
-		expect(sections).toEqual([
+	it('shows every answer plainly when no wording was stored', () => {
+		expect(answerSections([], { narrative: 'Something happened to me.' })).toEqual([
 			{ title: 'Other answers', rows: [{ key: 'narrative', label: 'narrative', value: 'Something happened to me.' }] },
 		]);
-	});
-
-	it('shows a stored choice outside the options as stored', () => {
-		const rows = answerSections('pi_slip_and_fall', '2', { hazardReported: 'maybe' }).flatMap((s) => s.rows);
-
-		expect(rows).toEqual([{ key: 'hazardReported', label: 'Was the hazard reported to anyone?', value: 'maybe' }]);
 	});
 });

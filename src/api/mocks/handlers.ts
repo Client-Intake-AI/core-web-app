@@ -11,9 +11,10 @@ import {
 	pendingUsers,
 	submission,
 	submissionSummaries,
-	submissionV1,
+	collisionSubmission,
 	users,
 } from './fixtures';
+import { intakeFieldErrors } from './intake-checks';
 
 // One handler per core-api endpoint the app calls, answering with synthetic fixtures. They don't keep state: a test
 // that needs another answer (an error, an empty list) overrides one with `server.use(...)`.
@@ -75,10 +76,17 @@ export const handlers = [
 	http.put(`${STORAGE_URL}/:key`, () => new HttpResponse(null, { status: 200, headers: STORAGE_CORS })),
 	http.post<never, Schemas['IntakeRequest'], Schemas['IntakeResponse'] | Schemas['ErrorResponse']>(
 		url('/public/intake'),
-		({ request }) =>
-			request.headers.get('X-Captcha-Token')
-				? HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 })
-				: captchaRequired(),
+		async ({ request }) => {
+			if (!request.headers.get('X-Captcha-Token')) return captchaRequired();
+			const fields = intakeFieldErrors(await request.json());
+			if (fields.length > 0) {
+				return HttpResponse.json(
+					{ error: { code: 'VALIDATION_FAILED', message: 'Invalid request', fields } },
+					{ status: 422 },
+				);
+			}
+			return HttpResponse.json({ reference: crypto.randomUUID() }, { status: 201 });
+		},
 	),
 
 	// Auth and users
@@ -119,7 +127,9 @@ export const handlers = [
 	// The v1 fixture by its ID; any other ID gets the v2 fixture.
 	http.get<IdParams, never, Schemas['SubmissionDetail']>(url('/submissions/:id'), ({ params }) =>
 		HttpResponse.json(
-			params.id === submissionV1.id ? submissionV1 : { ...submission, id: params.id, reference: params.id },
+			params.id === collisionSubmission.id
+				? collisionSubmission
+				: { ...submission, id: params.id, reference: params.id },
 		),
 	),
 	http.post<IdParams, Schemas['AssignRequest'], Schemas['TriageResponse']>(

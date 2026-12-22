@@ -11,7 +11,11 @@ import {
 	staff,
 	submission as submissionFixture,
 } from '@/api/mocks/fixtures';
+import { intakeFieldErrors } from '@/api/mocks/intake-checks';
+import { toQuestions } from '@/features/intake/answers';
+import type { Answers } from '@/features/intake/form-values';
 import { emulatorFirebaseConfig } from '@/lib/firebase-config';
+import { piQuestionSets } from '@/question-sets/pi';
 
 import { API_URL, AUTH_EMULATOR_URL, STORAGE_URL } from './e2e-env';
 
@@ -186,17 +190,20 @@ export class FakeCoreApi {
 	 */
 	seed(status: Status, overrides: Partial<Submission> = {}): Submission {
 		const id = randomUUID();
+		const matterType = overrides.matterType ?? 'pi_slip_and_fall';
+		const answers = overrides.answers ?? submissionFixture.answers;
 		const submission: Submission = {
 			id,
 			reference: id,
-			matterType: 'pi_slip_and_fall',
+			matterType,
 			status,
 			conflictStatus: 'clear',
 			recheckNeeded: false,
 			createdAt: now(),
 			client: { name: 'Taylor Example', email: 'taylor.example@example.test' },
-			answers: submissionFixture.answers,
-			answersSchemaVersion: '2',
+			answers,
+			// The wording of today's questionnaire, as the form would have sent it with these answers.
+			questions: toQuestions(piQuestionSets[matterType], answers as Answers),
 			disclaimerAcknowledgedAt: now(),
 			attachments: [],
 			conflictMatches: [],
@@ -295,6 +302,8 @@ export class FakeCoreApi {
 			);
 		});
 		this.on<Schemas['IntakeRequest']>('POST', '/public/intake', ({ body }) => {
+			const fields = intakeFieldErrors(body);
+			if (fields.length > 0) return error(422, 'VALIDATION_FAILED', 'Invalid request', fields);
 			const id = randomUUID();
 			const submission: Submission = {
 				id,
@@ -306,7 +315,7 @@ export class FakeCoreApi {
 				createdAt: now(),
 				client: { name: body.fullName, email: body.email, phone: body.phone },
 				answers: body.answers ?? {},
-				answersSchemaVersion: '2',
+				questions: body.questions ?? [],
 				disclaimerAcknowledgedAt: now(),
 				attachments: (body.attachmentIds ?? []).map((attachmentId) => {
 					const upload = this.uploads.get(attachmentId)!;

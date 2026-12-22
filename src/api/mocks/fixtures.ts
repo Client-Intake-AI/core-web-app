@@ -96,6 +96,12 @@ export const draftSummary: Schemas['DraftSummary'] = {
 	createdAt: '2026-04-02T15:10:00Z',
 };
 
+const YES_NO_UNSURE: Schemas['QuestionChoice'][] = [
+	{ value: 'yes', label: 'Yes' },
+	{ value: 'no', label: 'No' },
+	{ value: 'unsure', label: 'Not sure' },
+];
+
 export const submission: Schemas['SubmissionDetail'] = {
 	id: '00000000-0000-4000-8000-000000000201',
 	reference: '00000000-0000-4000-8000-000000000201',
@@ -113,10 +119,43 @@ export const submission: Schemas['SubmissionDetail'] = {
 		narrative: 'I slipped on an icy walkway outside the entrance of a shopping plaza.',
 		opposingParties: ['Example Property Management Inc.'],
 		location: 'Front entrance of a shopping plaza, Toronto',
+		ownerInfoKnown: 'yes',
 		injuries: 'Fractured left wrist',
 		photosOrVideo: 'yes',
 	},
-	answersSchemaVersion: '2',
+	// The wording the client saw, in order (`questions` of `POST /public/intake`), unanswered questions included.
+	questions: [
+		{ key: 'occurredOn', label: 'When did this happen?', section: 'About the fall', kind: 'text' },
+		{ key: 'narrative', label: 'What happened?', section: 'About the fall', kind: 'text' },
+		{ key: 'location', label: 'Where exactly did you fall?', section: 'About the fall', kind: 'text' },
+		{
+			key: 'ownerInfoKnown',
+			label: 'Do you have the information of the owner of the property?',
+			section: 'About the fall',
+			kind: 'choice',
+			choices: YES_NO_UNSURE.slice(0, 2),
+		},
+		{ key: 'opposingParties', label: "The property owner's name", section: 'About the fall', kind: 'textList' },
+		{
+			key: 'photosOrVideo',
+			label: 'Are there any photos or video of the area or your fall?',
+			section: 'About the fall',
+			kind: 'choice',
+			choices: YES_NO_UNSURE,
+		},
+		{
+			key: 'injuries',
+			label: 'How would you best describe your injuries?',
+			section: 'Injuries and next steps',
+			kind: 'text',
+		},
+		{
+			key: 'lostIncome',
+			label: 'Have you lost income because of what happened?',
+			section: 'Injuries and next steps',
+			kind: 'text',
+		},
+	],
 	disclaimerAcknowledgedAt: '2026-03-20T10:00:00Z',
 	attachments: [
 		{
@@ -186,8 +225,8 @@ export const submission: Schemas['SubmissionDetail'] = {
 	drafts: [draftSummary],
 };
 
-/** A collision submitted with question set v1 (before PRI-54): its attachments have no category. */
-export const submissionV1: Schemas['SubmissionDetail'] = {
+/** A collision in conflict review, with an unresolved match: its attachment has no category (from before PRI-54). */
+export const collisionSubmission: Schemas['SubmissionDetail'] = {
 	...submission,
 	id: '00000000-0000-4000-8000-000000000205',
 	reference: '00000000-0000-4000-8000-000000000205',
@@ -210,7 +249,47 @@ export const submissionV1: Schemas['SubmissionDetail'] = {
 		injuries: 'Whiplash',
 		reportedIncident: 'unsure',
 	},
-	answersSchemaVersion: '1',
+	questions: [
+		{ key: 'narrative', label: 'What happened?', section: 'What happened', kind: 'text' },
+		{ key: 'occurredOn', label: 'When did it happen?', section: 'What happened', kind: 'text' },
+		{ key: 'opposingParties', label: 'Who do you believe is responsible?', section: 'What happened', kind: 'textList' },
+		{ key: 'othersInvolved', label: 'Is anyone else involved?', section: 'What happened', kind: 'textList' },
+		{
+			key: 'vehicles',
+			label: 'Vehicles involved',
+			section: 'About the collision',
+			kind: 'group',
+			fields: [
+				{ key: 'clientInVehicle', label: 'Were you in this vehicle?' },
+				{ key: 'description', label: 'The vehicle' },
+				{ key: 'directionOfTravel', label: 'Direction of travel' },
+				{ key: 'driver', label: "The driver's name" },
+				{ key: 'actions', label: 'What this driver did' },
+			],
+		},
+		{
+			key: 'policeAttended',
+			label: 'Did the police attend?',
+			section: 'About the collision',
+			kind: 'choice',
+			choices: YES_NO_UNSURE,
+		},
+		{ key: 'policeDetails', label: 'Police details', section: 'About the collision', kind: 'text' },
+		{ key: 'injuries', label: 'Your injuries', section: 'Injuries and next steps', kind: 'text' },
+		{
+			key: 'reportedIncident',
+			label: 'Reported the incident',
+			section: 'Injuries and next steps',
+			kind: 'choice',
+			choices: YES_NO_UNSURE,
+		},
+		{
+			key: 'outcomeSought',
+			label: 'What outcome are you hoping for?',
+			section: 'Injuries and next steps',
+			kind: 'text',
+		},
+	],
 	attachments: [
 		{
 			id: '00000000-0000-4000-8000-000000000505',

@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { components } from '@/api/generated/core-api';
-import { lawyer, staff, submissionV1 } from '@/api/mocks/fixtures';
+import { lawyer, staff, collisionSubmission } from '@/api/mocks/fixtures';
 import { server } from '@/api/mocks/server';
 import { createQueryClient } from '@/api/query-client';
 import { CurrentUserContext } from '@/auth/current-user';
@@ -22,7 +22,7 @@ type Submission = Schemas['SubmissionDetail'];
 const API = 'http://localhost:8080';
 
 const newSubmission: Submission = {
-	...submissionV1,
+	...collisionSubmission,
 	status: 'new',
 	assignedTo: undefined,
 	assigneeName: undefined,
@@ -74,7 +74,7 @@ function renderDetail(detail: Submission, user: Schemas['MeResponse'] = staff) {
 	return calls;
 }
 
-const loaded = () => screen.findByRole('heading', { level: 1, name: submissionV1.client.name });
+const loaded = () => screen.findByRole('heading', { level: 1, name: collisionSubmission.client.name });
 const triage = () => within(screen.getByRole('region', { name: 'Triage' }));
 const currentStep = () => screen.getByRole('listitem', { current: 'step' });
 

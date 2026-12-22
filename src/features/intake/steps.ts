@@ -1,4 +1,4 @@
-import { currentQuestionSets } from '@/question-sets/current';
+import { piQuestionSets } from '@/question-sets/pi';
 import type { AttachmentCategory, MatterType, Section } from '@/question-sets/question-set';
 
 import { answerKeys, type FieldName } from './form-values';
@@ -17,7 +17,7 @@ const review: IntakeStep = { kind: 'review', title: 'Review your answers' };
 /** Contact details → matter type → the chosen type's sections → review. */
 export function intakeSteps(chosen: MatterType | undefined): readonly [IntakeStep, ...IntakeStep[]] {
 	if (!chosen) return [contact, matterType];
-	const sections = currentQuestionSets[chosen].sections.map((section): IntakeStep => ({
+	const sections = piQuestionSets[chosen].sections.map((section): IntakeStep => ({
 		kind: 'section',
 		title: section.title,
 		section,
