@@ -1035,7 +1035,7 @@ export interface components {
             phone?: string | null;
             /** @enum {string} */
             matterType: "pi_motor_vehicle" | "pi_slip_and_fall";
-            /** @description The answers, by question key. The core fields (`opposingParties`, `othersInvolved`, `otherDriverInsurer`, `occurredOn`, `narrative`, `outcomeSought`; intake/CoreFields.kt) have fixed types and limits. Any other key (`^[a-zA-Z][a-zA-Z0-9]{0,63}$`) is accepted when its value is text (at most 10,000 characters), a list of at most 20 texts, or a list of at most 10 groups (objects of at most 30 text fields); at most 100 answers and 200 KB. Field errors use paths such as `answers.vehicles[0].driver`. */
+            /** @description The answers, by question key. None is required. The core fields (`opposingParties`, `othersInvolved`, `otherDriverInsurer`, `occurredOn`, `narrative`, `outcomeSought`; intake/CoreFields.kt) are optional but, when answered, have fixed types and limits. Any other key (`^[a-zA-Z][a-zA-Z0-9]{0,63}$`) is accepted when its value is text (at most 10,000 characters), a list of at most 20 texts, or a list of at most 10 groups (objects of at most 30 text fields); at most 100 answers and 200 KB. Field errors use paths such as `answers.vehicles[0].driver`. */
             answers: {
                 [key: string]: unknown;
             } | null;
@@ -1132,6 +1132,8 @@ export interface components {
             conflictStatus: "pending" | "clear" | "review_needed" | "resolved" | "failed";
             /** Format: date-time */
             conflictCheckedAt?: string | null;
+            /** @description True when the last completed conflict check had no other party's name to compare (no opposing parties, others involved, or other driver's insurer), only the client's: a \`clear\` result then proves little. False before a check completes. Information for the lawyer; it doesn't change \`conflictStatus\` or what may be authorized. */
+            conflictCheckNoOtherParties: boolean;
             /** @description True when the conflict list changed after the last completed conflict check: re-run it. */
             recheckNeeded: boolean;
             /** Format: uuid */

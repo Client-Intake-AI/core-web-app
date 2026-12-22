@@ -15,6 +15,7 @@ import { intakeFieldErrors } from '@/api/mocks/intake-checks';
 import { toQuestions } from '@/features/intake/answers';
 import type { Answers } from '@/features/intake/form-values';
 import { emulatorFirebaseConfig } from '@/lib/firebase-config';
+import { conflictCheckedKeys } from '@/question-sets/core-fields';
 import { piQuestionSets } from '@/question-sets/pi';
 
 import { API_URL, AUTH_EMULATOR_URL, STORAGE_URL } from './e2e-env';
@@ -198,6 +199,7 @@ export class FakeCoreApi {
 			matterType,
 			status,
 			conflictStatus: 'clear',
+			conflictCheckNoOtherParties: false,
 			recheckNeeded: false,
 			createdAt: now(),
 			client: { name: 'Taylor Example', email: 'taylor.example@example.test' },
@@ -311,6 +313,7 @@ export class FakeCoreApi {
 				matterType: body.matterType,
 				status: 'new',
 				conflictStatus: 'clear',
+				conflictCheckNoOtherParties: false,
 				recheckNeeded: false,
 				createdAt: now(),
 				client: { name: body.fullName, email: body.email, phone: body.phone },
@@ -615,11 +618,19 @@ export class FakeCoreApi {
 	}
 
 	/**
-	 * core-api's conflict check: the client and opposing party names against the live entries' names and aliases.
-	 * Matches no longer found are superseded; a new match after authorization reopens conflict review.
+	 * core-api's conflict check: the client's name and the other parties' (opposing parties, others involved, the other
+	 * driver's insurer) against the live entries' names and aliases. With no other party named, only the client's name
+	 * is checked and the check says so (`conflictCheckNoOtherParties`, PRI-69). Matches no longer found are superseded;
+	 * a new match after authorization reopens conflict review.
 	 */
 	private runCheck(submission: Submission) {
-		const names = [submission.client.name, ...asStrings(submission.answers.opposingParties)];
+		const otherParties = conflictCheckedKeys
+			.flatMap((key) => {
+				const value = submission.answers[key];
+				return typeof value === 'string' ? [value] : asStrings(value);
+			})
+			.filter((name) => name.trim());
+		const names = [submission.client.name, ...otherParties];
 		const found = this.records
 			.filter((record) => !record.deletedAt)
 			.flatMap((record) => {
@@ -651,6 +662,7 @@ export class FakeCoreApi {
 			});
 		}
 		submission.conflictCheckedAt = now();
+		submission.conflictCheckNoOtherParties = otherParties.length === 0;
 		submission.recheckNeeded = false;
 		submission.conflictStatus = conflictStatus(submission);
 		if (added.length > 0 && (submission.status === 'authorized' || submission.status === 'drafted')) {

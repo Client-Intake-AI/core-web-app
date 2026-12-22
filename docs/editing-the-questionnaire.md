@@ -12,14 +12,26 @@ Ask in plain words, for example "Reword 'What happened?' to 'Tell us what happen
 - When a question shows, for example "only show this if they answered Yes above"
 - Adding or removing questions, and their answer choices
 - Where an upload area (police report, medical documents, income documents, photos) appears, when it shows, and its wording
+- Whether a question must be answered, the core questions included (see below)
 
 Every submission keeps the exact wording the client saw, so changing a question never changes how older submissions read in the firm portal.
+
+## The core questions
+
+A few answers feed the conflict check and the draft Statement of Claim: who the other parties are, others involved, the other driver's insurer, when it happened, what happened, and the outcome hoped for.
+
+You decide how the form asks them. You can reword them, change their hints, move them, show them only after another answer, make them optional or required, or remove them from the form. Two things to know before you make one optional or remove it:
+
+- **The "other party" questions** (the other parties, others involved, the other driver's insurer) are what the firm checks against its conflict list. If the form doesn't ask them, or the client leaves them blank, only the client's own name is checked. Lawyers then see a notice on the submission saying so, and may need to check for conflicts by hand before they authorize.
+- **The facts** (when it happened, what happened, the outcome hoped for) go into the draft. If the form doesn't ask one, the draft shows a gap for the lawyer to fill in.
+
+What you can't change, even here: a core question's internal name or the kind of answer it takes (for example, turning the list of names into a single text box, or "When did this happen?" into a multiple choice). Claude will stop and ask you to bring in a developer for those.
 
 ## What needs a developer
 
 Claude will stop and ask you to bring in a developer for these:
 
-- **The core questions.** A few answers feed the conflict check and the draft Statement of Claim: who the other parties are, others involved, the other driver's insurer, when it happened, what happened, and the outcome hoped for. You can reword them, change their hints, and move them, but not remove them, rename them, change what kind of answer they take, or make them optional or required.
+- **Renaming a core question's internal name or changing the kind of answer it takes** (see "The core questions" above)
 - A new kind of upload (beyond police report, medical, income, photos)
 - A new kind of incident (beyond motor vehicle collisions and slip and falls)
 - A new kind of question (beyond text, choices, lists of names, and repeated groups such as one per vehicle)

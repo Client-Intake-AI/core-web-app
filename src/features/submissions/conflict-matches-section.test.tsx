@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { components } from '@/api/generated/core-api';
-import { lawyer, staff, submission, collisionSubmission } from '@/api/mocks/fixtures';
+import { lawyer, staff, submission, collisionSubmission, noOtherPartiesSubmission } from '@/api/mocks/fixtures';
 import { server } from '@/api/mocks/server';
 import { createQueryClient } from '@/api/query-client';
 import { CurrentUserContext } from '@/auth/current-user';
@@ -253,5 +253,43 @@ describe('ConflictMatchesSection', () => {
 		await loaded();
 
 		expect(conflicts().queryByText('Back in conflict review')).not.toBeInTheDocument();
+	});
+
+	describe('when the client named no other party', () => {
+		const noOtherParties = () => conflicts().queryByText('No other party named');
+
+		it('says only the client’s name was checked, and still lets a lawyer authorize', async () => {
+			renderDetail([noOtherPartiesSubmission]);
+			await loaded();
+
+			expect(noOtherParties()).toBeInTheDocument();
+			expect(conflicts().getByText(/only the client’s own name was checked/)).toBeInTheDocument();
+			expect(conflicts().getByText(/Check for conflicts manually before authorizing/)).toBeInTheDocument();
+			expect(actions().getByRole('button', { name: 'Authorize' })).toBeEnabled();
+		});
+
+		it('shows no notice when other parties were checked', async () => {
+			renderDetail([{ ...noOtherPartiesSubmission, conflictCheckNoOtherParties: false }]);
+			await loaded();
+
+			expect(noOtherParties()).not.toBeInTheDocument();
+		});
+
+		it('shows no notice when core-api leaves the flag out', async () => {
+			const withoutFlag: Partial<Submission> = { ...noOtherPartiesSubmission };
+			delete withoutFlag.conflictCheckNoOtherParties;
+			renderDetail([withoutFlag as Submission]);
+			await loaded();
+
+			expect(noOtherParties()).not.toBeInTheDocument();
+		});
+
+		it('shows no notice while a re-run check is pending', async () => {
+			renderDetail([{ ...noOtherPartiesSubmission, conflictStatus: 'pending' }]);
+			await loaded();
+
+			expect(conflicts().getByText(/The conflict check is running/)).toBeInTheDocument();
+			expect(noOtherParties()).not.toBeInTheDocument();
+		});
 	});
 });

@@ -18,7 +18,11 @@ function nestedKeys(questionSet: QuestionSet): string[] {
 	});
 }
 
-/** What's wrong with how `questionSet` asks the core fields; empty when they match core-api's contract. */
+/**
+ * What's wrong with how `questionSet` asks the core fields; empty when they keep core-api's contract. Only a core field
+ * the questionnaire asks is checked: its key must be its own question, with core-api's type and limits no looser than
+ * core-api's. Whether it's asked, required, or shown is Product's (PRI-70). Keys are matched exactly.
+ */
 function coreFieldProblems(questionSet: QuestionSet, fields: readonly CoreField[] = coreFields): string[] {
 	const { matterType } = questionSet;
 	return fields.flatMap((field) => {
@@ -26,22 +30,16 @@ function coreFieldProblems(questionSet: QuestionSet, fields: readonly CoreField[
 		if (nestedKeys(questionSet).includes(field.key)) return [`${matterType}: ${field.key} must be its own question`];
 		if (asked.length > 1) return [`${matterType}: ${field.key} is asked ${asked.length} times`];
 		const question = asked[0];
-		if (!question) return field.askedIn.includes(matterType) ? [`${matterType}: ${field.key} is missing`] : [];
+		if (!question) return [];
+		if (question.type !== field.type) return [`${matterType}: ${field.key} has the wrong type`];
 
 		const problems: string[] = [];
-		const wrong = (what: string) => problems.push(`${matterType}: ${field.key} has the wrong ${what}`);
-		if (question.type !== field.type) {
-			wrong('type');
-			return problems;
+		if ('maxLength' in question && question.maxLength > field.maxLength) {
+			problems.push(`${matterType}: ${field.key} allows more characters than core-api's ${field.maxLength}`);
 		}
-		if (question.type === 'text') {
-			if (Boolean(question.required) !== field.required) wrong('required flag');
-			if ((question.minLength ?? 1) !== (field.minLength ?? 1)) wrong('minLength');
+		if (question.type === 'textList' && question.inputLabels.length > (field.maxItems ?? 0)) {
+			problems.push(`${matterType}: ${field.key} allows more names than core-api's ${field.maxItems}`);
 		}
-		if (question.type === 'textList' && question.inputLabels.length > (field.maxItems ?? 0)) wrong('number of names');
-		if ('maxLength' in question && question.maxLength !== field.maxLength) wrong('maxLength');
-		// A hidden question isn't sent, and core-api refuses an intake without a required core field.
-		if (field.required && question.showWhen) problems.push(`${matterType}: ${field.key} is required, so always shown`);
 		return problems;
 	});
 }
@@ -59,74 +57,77 @@ function editQuestions(matterType: MatterType, edit: (question: Question) => Que
 }
 
 const withKey = (key: string) => (question: Question) => 'key' in question && question.key === key;
+const isCore = (question: Question) => coreFields.some((field) => withKey(field.key)(question));
+const matterTypes = Object.keys(piQuestionSets) as MatterType[];
 
 describe('core fields', () => {
-	it.each(Object.values(piQuestionSets).map((qs) => [qs.matterType, qs] as const))(
-		'the %s questionnaire asks every core field core-api requires, with its type, required flag, and limits',
-		(_, questionSet) => {
-			expect(coreFieldProblems(questionSet)).toEqual([]);
-		},
-	);
-
-	it('asks otherDriverInsurer, an optional core field, for collisions with its contract', () => {
-		const insurer = topLevelQuestions(piQuestionSets.pi_motor_vehicle).find(withKey('otherDriverInsurer'));
-
-		expect(insurer).toMatchObject({ type: 'text', maxLength: 200 });
-		expect(insurer && 'required' in insurer && insurer.required).toBeFalsy();
+	it.each(matterTypes)('the %s questionnaire asks its core fields with their type and limits', (matterType) => {
+		expect(coreFieldProblems(piQuestionSets[matterType])).toEqual([]);
 	});
 
-	it.each(['opposingParties', 'occurredOn', 'narrative'])(
-		'fails when the required core field %s is removed from a matter type',
-		(key) => {
-			for (const matterType of ['pi_motor_vehicle', 'pi_slip_and_fall'] as const) {
-				const removed = editQuestions(matterType, (q) => (withKey(key)(q) ? undefined : q));
-				expect(coreFieldProblems(removed)).toContain(`${matterType}: ${key} is missing`);
-			}
+	it.each(matterTypes)('passes when every core field is removed from the %s questionnaire', (matterType) => {
+		const removed = editQuestions(matterType, (q) => (isCore(q) ? undefined : q));
+
+		expect(topLevelQuestions(removed).some(isCore)).toBe(false);
+		expect(coreFieldProblems(removed)).toEqual([]);
+	});
+
+	it.each(matterTypes)(
+		'passes when every core field in the %s questionnaire is optional, hidden behind a rule, or stricter',
+		(matterType) => {
+			const relaxed = editQuestions(matterType, (q) =>
+				isCore(q) && q.type === 'text'
+					? { ...q, required: false, minLength: undefined, maxLength: 50, showWhen: { key: 'x', equals: 'yes' } }
+					: q,
+			);
+
+			expect(coreFieldProblems(relaxed)).toEqual([]);
 		},
 	);
 
-	it('fails when a required core field is renamed', () => {
-		const renamed = editQuestions('pi_slip_and_fall', (q) =>
-			withKey('narrative')(q) ? ({ ...q, key: 'whatHappened' } as Question) : q,
-		);
+	it.each([
+		['occurredOn', (q: Question) => ({ ...q, type: 'choice', options: [] }) as Question],
+		['narrative', (q: Question) => ({ ...q, type: 'textList', inputLabels: ['What happened?'] }) as Question],
+		['opposingParties', (q: Question) => ({ ...q, type: 'text', maxLength: 200 }) as Question],
+	])('fails when the core field %s is asked with the wrong type', (key, edit) => {
+		const changed = editQuestions('pi_motor_vehicle', (q) => (withKey(key)(q) ? edit(q) : q));
 
-		expect(coreFieldProblems(renamed)).toContain('pi_slip_and_fall: narrative is missing');
+		expect(coreFieldProblems(changed)).toContain(`pi_motor_vehicle: ${key} has the wrong type`);
+	});
+
+	// Keys are matched exactly, so renaming a core question's key on its own reads as removing it and adding a new
+	// question, which Product may do (Claude refuses the rename itself: see "Editing the questionnaire"). The guard
+	// catches the rename that breaks core-api: the core key left on another kind of question, here a slip-and-fall
+	// account moved to `whatHappened` while `narrative` is reused for a yes/no question.
+	it('fails when a core key is renamed and reused for a question of another type', () => {
+		const swapped = editQuestions('pi_slip_and_fall', (q) => {
+			if (withKey('narrative')(q)) return { ...q, key: 'whatHappened' } as Question;
+			if (withKey('ownerInfoKnown')(q)) return { ...q, key: 'narrative' } as Question;
+			return q;
+		});
+
+		expect(coreFieldProblems(swapped)).toEqual(['pi_slip_and_fall: narrative has the wrong type']);
 	});
 
 	it.each([
-		['type', 'occurredOn', (q: Question) => ({ ...q, type: 'choice', options: [] }) as Question],
-		['required flag', 'narrative', (q: Question) => ({ ...q, required: false }) as Question],
-		['required flag', 'otherDriverInsurer', (q: Question) => ({ ...q, required: true }) as Question],
-		['minLength', 'narrative', (q: Question) => ({ ...q, minLength: 5 }) as Question],
-		['maxLength', 'otherDriverInsurer', (q: Question) => ({ ...q, maxLength: 5_000 }) as Question],
-		['maxLength', 'opposingParties', (q: Question) => ({ ...q, maxLength: 100 }) as Question],
-		[
-			'number of names',
-			'opposingParties',
-			(q: Question) => ({ ...q, inputLabels: Array(11).fill('Name') }) as Question,
-		],
-	])('fails when a core field has the wrong %s (%s)', (what, key, edit) => {
+		['otherDriverInsurer', (q: Question) => ({ ...q, maxLength: 5_000 }) as Question, 'more characters', 200],
+		['narrative', (q: Question) => ({ ...q, maxLength: 20_000 }) as Question, 'more characters', 10_000],
+		['opposingParties', (q: Question) => ({ ...q, maxLength: 300 }) as Question, 'more characters', 200],
+		['opposingParties', (q: Question) => ({ ...q, inputLabels: Array(11).fill('Name') }) as Question, 'more names', 10],
+	])('fails when the core field %s allows %s than core-api', (key, edit, what, limit) => {
 		const changed = editQuestions('pi_motor_vehicle', (q) => (withKey(key)(q) ? edit(q) : q));
 
-		expect(coreFieldProblems(changed)).toContain(`pi_motor_vehicle: ${key} has the wrong ${what}`);
+		expect(coreFieldProblems(changed)).toContain(`pi_motor_vehicle: ${key} allows ${what} than core-api's ${limit}`);
 	});
 
-	it('fails when a required core field is hidden behind a show/hide rule', () => {
-		const hidden = editQuestions('pi_slip_and_fall', (q) =>
-			withKey('occurredOn')(q) ? ({ ...q, showWhen: { key: 'ownerInfoKnown', equals: 'yes' } } as Question) : q,
-		);
-
-		expect(coreFieldProblems(hidden)).toContain('pi_slip_and_fall: occurredOn is required, so always shown');
-	});
-
-	it('fails when an optional core field is asked inside a group', () => {
-		const vehiclesWithInsurer = editQuestions('pi_motor_vehicle', (q) =>
+	it('fails when a core field is asked inside a group', () => {
+		const vehiclesWithOutcome = editQuestions('pi_motor_vehicle', (q) =>
 			q.type === 'group'
 				? { ...q, questions: [...q.questions, { type: 'text', key: 'outcomeSought', label: 'X', maxLength: 5_000 }] }
 				: q,
 		);
 
-		expect(coreFieldProblems(vehiclesWithInsurer)).toContain(
+		expect(coreFieldProblems(vehiclesWithOutcome)).toContain(
 			'pi_motor_vehicle: outcomeSought must be its own question',
 		);
 	});
