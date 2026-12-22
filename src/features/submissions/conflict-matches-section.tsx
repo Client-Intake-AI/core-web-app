@@ -71,6 +71,16 @@ export function ConflictMatchesSection({ submission, resolve }: ConflictMatchesS
 			</div>
 			<p className="text-sm text-muted-foreground">{statusMessages[submission.conflictStatus]}</p>
 
+			{/* Information for the lawyer (PRI-69): nothing is blocked. A pending check hasn't decided it yet. */}
+			{submission.conflictCheckNoOtherParties && submission.conflictStatus !== 'pending' && (
+				<Alert>
+					<AlertTitle>No other party named</AlertTitle>
+					<AlertDescription>
+						The client didn’t name any other party, so only the client’s own name was checked. Check for conflicts
+						manually before authorizing.
+					</AlertDescription>
+				</Alert>
+			)}
 			{reopened && !declined && (
 				<Alert>
 					<AlertTitle>Back in conflict review</AlertTitle>

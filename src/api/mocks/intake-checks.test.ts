@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { coreFields } from '@/question-sets/core-fields';
+
 import type { components } from '../generated/core-api';
 import { intakeFieldErrors } from './intake-checks';
 
@@ -40,9 +42,37 @@ describe('intakeFieldErrors', () => {
 		]);
 	});
 
-	it('refuses an intake missing a required core field', () => {
-		expect(intakeFieldErrors(request({ answers: { occurredOn: 'Last week', narrative: '  ' } }))).toEqual([
-			{ field: 'answers.narrative', message: 'is required' },
+	it('accepts an intake with no core field answered or listed', () => {
+		expect(intakeFieldErrors(request({ answers: { anyNewQuestion: 'Yes' }, questions: [] }))).toEqual([
+			{ field: 'answers.anyNewQuestion', message: 'must be listed in questions' },
+		]);
+		expect(
+			intakeFieldErrors(
+				request({
+					answers: { anyNewQuestion: 'Yes' },
+					questions: [{ key: 'anyNewQuestion', label: 'Q', kind: 'text' }],
+				}),
+			),
+		).toEqual([]);
+	});
+
+	it('accepts a short account and a blank or null core field as unanswered', () => {
+		expect(intakeFieldErrors(request({ answers: { occurredOn: null, narrative: 'Fell.' } }))).toEqual([]);
+	});
+
+	it.each([
+		['narrative', ['A list'], 'answers.narrative', 'must be text'],
+		['occurredOn', 'x'.repeat(201), 'answers.occurredOn', 'must be at most 200 characters'],
+		['narrative', 'x'.repeat(10_001), 'answers.narrative', 'must be at most 10000 characters'],
+		['opposingParties', 'One name', 'answers.opposingParties', 'must be a list'],
+		['opposingParties', Array(11).fill('Name'), 'answers.opposingParties', 'must have at most 10 entries'],
+		['opposingParties', ['Name', ' '], 'answers.opposingParties[1]', 'must be non-empty text'],
+		['othersInvolved', ['x'.repeat(201)], 'answers.othersInvolved[0]', 'must be at most 200 characters'],
+	])('refuses an answered core field %s with the wrong type or over its limit', (key, value, field, message) => {
+		const kind = coreFields.find((core) => core.key === key)!.type;
+
+		expect(intakeFieldErrors(request({ answers: { [key]: value }, questions: [{ key, label: 'Q', kind }] }))).toEqual([
+			{ field, message },
 		]);
 	});
 

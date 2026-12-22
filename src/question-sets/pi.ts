@@ -7,11 +7,12 @@ import type { Choice, MatterType, Question, QuestionSet, Section } from './quest
 // questions and their choices, and where attachment areas show (with the existing categories) and their wording.
 // Every submission stores the wording the client saw, so the firm always sees what was asked.
 //
-// Not here without a developer: the core fields in `core-fields.ts` (`opposingParties`, `othersInvolved`,
-// `otherDriverInsurer`, `occurredOn`, `narrative`, `outcomeSought`) feed the conflict check and drafting. Their
-// wording, hint, section and position can change; their key, type, required flag and limits can't
-// (`core-fields.test.ts` fails). Keep a question's key when only its wording changes; give it a new key when its
-// meaning changes.
+// The core questions (`opposingParties`, `othersInvolved`, `otherDriverInsurer`, `occurredOn`, `narrative`,
+// `outcomeSought`; `core-fields.ts`) feed the conflict check and drafting. They can be reworded, moved, made optional,
+// hidden behind a rule, or removed. Never rename their key or change their answer type, and never allow longer
+// answers than core-api does (`core-fields.test.ts` fails): ask a developer. Without the "other party" questions
+// lawyers check conflicts by hand, and a missing fact shows as a gap in the draft. Keep a question's key when only
+// its wording changes; give it a new key when its meaning changes.
 
 const SHORT_TEXT = 200;
 const LONG_TEXT = 5_000;

@@ -109,6 +109,7 @@ export const submission: Schemas['SubmissionDetail'] = {
 	status: 'drafted',
 	conflictStatus: 'resolved',
 	conflictCheckedAt: '2026-03-20T10:01:00Z',
+	conflictCheckNoOtherParties: false,
 	recheckNeeded: false,
 	assignedTo: lawyer.id,
 	assigneeName: lawyer.name,
@@ -312,6 +313,27 @@ export const collisionSubmission: Schemas['SubmissionDetail'] = {
 			resolvedAt: undefined,
 		},
 	],
+	authorization: undefined,
+	drafts: [],
+};
+
+/**
+ * A slip and fall in conflict review whose client named no other party (the owner's name wasn't known), so the check
+ * compared only the client's name (PRI-69): clear, with nothing to resolve.
+ */
+export const noOtherPartiesSubmission: Schemas['SubmissionDetail'] = {
+	...submission,
+	id: '00000000-0000-4000-8000-000000000206',
+	reference: '00000000-0000-4000-8000-000000000206',
+	status: 'conflict_review',
+	conflictStatus: 'clear',
+	conflictCheckNoOtherParties: true,
+	client: { name: 'Robin Synthetic', email: 'robin.synthetic@example.test' },
+	answers: Object.fromEntries(
+		Object.entries({ ...submission.answers, ownerInfoKnown: 'no' }).filter(([key]) => key !== 'opposingParties'),
+	),
+	questions: submission.questions.filter((question) => question.key !== 'opposingParties'),
+	conflictMatches: [],
 	authorization: undefined,
 	drafts: [],
 };

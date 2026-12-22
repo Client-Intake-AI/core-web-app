@@ -12,6 +12,7 @@ import {
 	submission,
 	submissionSummaries,
 	collisionSubmission,
+	noOtherPartiesSubmission,
 	users,
 } from './fixtures';
 import { intakeFieldErrors } from './intake-checks';
@@ -124,12 +125,14 @@ export const handlers = [
 			items: submissionSummaries.filter((item) => filters.every((key) => item[key] === query.get(key))),
 		});
 	}),
-	// The v1 fixture by its ID; any other ID gets the v2 fixture.
+	// The collision and no-other-parties fixtures by their IDs; any other ID gets the slip-and-fall fixture.
 	http.get<IdParams, never, Schemas['SubmissionDetail']>(url('/submissions/:id'), ({ params }) =>
 		HttpResponse.json(
-			params.id === collisionSubmission.id
-				? collisionSubmission
-				: { ...submission, id: params.id, reference: params.id },
+			[collisionSubmission, noOtherPartiesSubmission].find((fixture) => fixture.id === params.id) ?? {
+				...submission,
+				id: params.id,
+				reference: params.id,
+			},
 		),
 	),
 	http.post<IdParams, Schemas['AssignRequest'], Schemas['TriageResponse']>(
