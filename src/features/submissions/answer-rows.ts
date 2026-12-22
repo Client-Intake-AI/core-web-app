@@ -1,5 +1,6 @@
-import { questionSetFor } from '@/question-sets/published';
-import type { MatterType, Question } from '@/question-sets/question-set';
+import type { components } from '@/api/generated/core-api';
+
+type StoredQuestion = components['schemas']['IntakeQuestion'];
 
 /** One stored answer as the detail page shows it. A list answer (names, several values) is shown as a list. */
 export interface AnswerRow {
@@ -15,80 +16,83 @@ export interface AnswerSection {
 
 type Answers = Record<string, unknown>;
 
+const OTHER_ANSWERS = 'Other answers';
+const NO_SECTION = 'Other questions';
+
 const isRecord = (value: unknown): value is Answers =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Any value as text, for keys no question set describes: shown as stored rather than hidden. */
+/** Any value as text, for keys the wording doesn't describe: shown as stored rather than hidden. */
 function plainValue(value: unknown): string | string[] {
 	if (typeof value === 'string') return value;
 	if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value;
 	return JSON.stringify(value);
 }
 
-function plainRows(answers: Answers, keys: string[], prefix = ''): AnswerRow[] {
-	return keys.map((key) => ({ key: `${prefix}${key}`, label: `${prefix}${key}`, value: plainValue(answers[key]) }));
+function plainRows(answers: Answers, keys: string[]): AnswerRow[] {
+	return keys.map((key) => ({ key, label: key, value: plainValue(answers[key]) }));
 }
 
-/** The keys a question reads from an answers object. */
-const keysOf = (question: Question): string[] =>
-	question.type === 'choiceSet' ? question.items.map((item) => item.key) : [question.key];
+/** A choice answer as its stored choice label, or as stored when it has none. */
+function choiceValue(question: StoredQuestion, value: unknown): string | string[] {
+	const label = (item: unknown) => question.choices?.find((choice) => choice.value === item)?.label;
+	if (typeof value === 'string') return label(value) ?? value;
+	if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value.map((v) => label(v) ?? v);
+	return plainValue(value);
+}
 
-/** The rows of one question's answers; questions the client didn't answer (absent keys) have none. */
-function questionRows(question: Question, answers: Answers): AnswerRow[] {
-	switch (question.type) {
-		case 'text':
-		case 'choice': {
-			const value = answers[question.key];
-			if (value === undefined) return [];
-			const option = question.type === 'choice' ? question.options.find((o) => o.value === value) : undefined;
-			return [{ key: question.key, label: question.label, value: option?.label ?? plainValue(value) }];
-		}
+/** The rows of one question's answer; a question the client didn't answer (absent key) has none. */
+function questionRows(question: StoredQuestion, answers: Answers): AnswerRow[] {
+	const value = answers[question.key];
+	if (value === undefined) return [];
+	switch (question.kind) {
+		case 'choice':
 		case 'choiceSet':
-			return question.items.flatMap((item) => {
-				const value = answers[item.key];
-				if (value === undefined) return [];
-				const option = question.options.find((o) => o.value === value);
-				return [{ key: item.key, label: item.label, value: option?.label ?? plainValue(value) }];
-			});
-		case 'textList': {
-			const value = answers[question.key];
-			return value === undefined ? [] : [{ key: question.key, label: question.label, value: plainValue(value) }];
-		}
+			return [{ key: question.key, label: question.label, value: choiceValue(question, value) }];
 		case 'group': {
-			const items = answers[question.key];
-			if (!Array.isArray(items)) return items === undefined ? [] : plainRows(answers, [question.key]);
-			return items.flatMap((item, index) => {
-				const prefix = `${question.itemLabel} ${index + 1}: `;
-				if (!isRecord(item)) return [{ key: `${question.key}[${index}]`, label: prefix, value: plainValue(item) }];
-				const known = new Set(question.questions.map((inner) => inner.key));
-				const rows = question.questions.flatMap((inner) => questionRows(inner, item));
+			if (!Array.isArray(value)) return [{ key: question.key, label: question.label, value: plainValue(value) }];
+			const fields = question.fields ?? [];
+			return value.flatMap((item, index) => {
+				const prefix = `${question.label} (${index + 1}): `;
+				const key = `${question.key}[${index}]`;
+				if (!isRecord(item)) return [{ key, label: prefix, value: plainValue(item) }];
+				const known = new Set(fields.map((field) => field.key));
 				return [
-					...rows.map((row) => ({ ...row, key: `${question.key}[${index}].${row.key}`, label: prefix + row.label })),
-					...plainRows(
-						item,
-						Object.keys(item).filter((key) => !known.has(key)),
-						prefix,
-					),
+					...fields
+						.filter((field) => item[field.key] !== undefined)
+						.map((field) => ({
+							key: `${key}.${field.key}`,
+							label: prefix + field.label,
+							value: plainValue(item[field.key]),
+						})),
+					...Object.keys(item)
+						.filter((field) => !known.has(field))
+						.map((field) => ({ key: `${key}.${field}`, label: prefix + field, value: plainValue(item[field]) })),
 				];
 			});
 		}
+		default:
+			return [{ key: question.key, label: question.label, value: plainValue(value) }];
 	}
 }
 
 /**
- * A stored submission's answers by section, labelled with the question set of its own `answersSchemaVersion`.
- * Keys that version doesn't have (or every key, for a version this app doesn't know) come last under their own name.
+ * A stored submission's answers, labelled with the wording the client saw (`questions`): in the stored order, grouped
+ * by section in the order sections first appear. Unanswered questions are skipped. Answers whose key the wording
+ * doesn't list come last under "Other answers", labelled with the key, never hidden.
  */
-export function answerSections(matterType: MatterType, version: string, answers: Answers): AnswerSection[] {
-	const questionSet = questionSetFor(matterType, version);
-	const sections = (questionSet?.sections ?? [])
-		.map((section) => ({
-			title: section.title,
-			rows: section.questions.flatMap((question) => questionRows(question, answers)),
-		}))
-		.filter((section) => section.rows.length > 0);
-	const known = new Set(questionSet?.sections.flatMap((section) => section.questions.flatMap(keysOf)));
-	const unknown = Object.keys(answers).filter((key) => !known.has(key));
-	if (unknown.length > 0) sections.push({ title: 'Other answers', rows: plainRows(answers, unknown) });
+export function answerSections(questions: readonly StoredQuestion[], answers: Answers): AnswerSection[] {
+	const sections: AnswerSection[] = [];
+	for (const question of questions) {
+		const rows = questionRows(question, answers);
+		if (rows.length === 0) continue;
+		const title = question.section ?? NO_SECTION;
+		const section = sections.find((s) => s.title === title);
+		if (section) section.rows.push(...rows);
+		else sections.push({ title, rows });
+	}
+	const listed = new Set(questions.map((question) => question.key));
+	const unlisted = Object.keys(answers).filter((key) => !listed.has(key));
+	if (unlisted.length > 0) sections.push({ title: OTHER_ANSWERS, rows: plainRows(answers, unlisted) });
 	return sections;
 }

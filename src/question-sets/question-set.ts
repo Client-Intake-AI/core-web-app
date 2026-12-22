@@ -1,8 +1,7 @@
 import type { components } from '@/api/generated/core-api';
 
-// The shape of a question set: keys, required flags, limits, and choice values mirror core-api's
-// `intake/PiQuestionSets.kt` exactly; labels, order, sections, and show/hide rules are this app's (core-api's schema
-// has no conditionals). Adding or rewording a question means editing a question set file only.
+// The shape of the questionnaire (`pi.ts`). The questionnaire is this app's: core-api checks only the core fields
+// (`core-fields.ts`) and accepts any other answer generically. Adding or rewording a question means editing `pi.ts` only.
 
 export type MatterType = components['schemas']['IntakeRequest']['matterType'];
 export type AttachmentCategory = components['schemas']['AttachmentUploadRequest']['category'];
@@ -63,8 +62,6 @@ export interface TextListQuestion {
 	readonly key: string;
 	/** Heads the whole list where it's shown as one answer (the firm's submission detail). */
 	readonly label: string;
-	/** Only v1 has a required list, and the form never asks v1. */
-	readonly required?: boolean;
 	readonly inputLabels: readonly string[];
 	readonly maxLength: number;
 	readonly showWhen?: ShowWhen;
@@ -88,7 +85,6 @@ export interface Section {
 }
 
 export interface QuestionSet {
-	readonly version: string;
 	readonly matterType: MatterType;
 	readonly sections: readonly Section[];
 }

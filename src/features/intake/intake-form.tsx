@@ -7,7 +7,7 @@ import { FormProvider, useForm, useWatch, type Resolver } from 'react-hook-form'
 import { ApiError } from '@/api/errors';
 import { ErrorBanner } from '@/components/feedback/error-banner';
 import { Button } from '@/components/ui/button';
-import { currentQuestionSets, matterTypeChoices } from '@/question-sets/current';
+import { matterTypeChoices, piQuestionSets } from '@/question-sets/pi';
 import type { MatterType } from '@/question-sets/question-set';
 
 import { CaptchaWidget } from './captcha-widget';
@@ -18,7 +18,7 @@ import { initialFormValues, type IntakeFormValues } from './form-values';
 import { toIntakeRequest, type IntakeRequest } from './intake-request';
 import { ReviewStep } from './review-step';
 import { SectionStep } from './section-step';
-import { serverFieldErrors } from './server-errors';
+import { questionsErrorMessage, serverFieldErrors } from './server-errors';
 import { intakeSteps, stepIndexOf, stepIndexOfArea } from './steps';
 import { AttachmentsContext, useAttachments } from './use-attachments';
 import { shownAttachmentCategories } from './visibility';
@@ -86,7 +86,7 @@ export function IntakeForm({
 	useEffect(() => {
 		removeWhere(
 			(attachment) =>
-				!shownAttachmentCategories(currentQuestionSets[attachment.matterType], answers[attachment.matterType]).includes(
+				!shownAttachmentCategories(piQuestionSets[attachment.matterType], answers[attachment.matterType]).includes(
 					attachment.category,
 				),
 		);
@@ -156,7 +156,12 @@ export function IntakeForm({
 					aria-labelledby="intake-step-title"
 					className="flex flex-col gap-6"
 				>
-					{submitError !== undefined && <ErrorBanner error={submitError} />}
+					{submitError !== undefined && (
+						<ErrorBanner
+							error={submitError}
+							message={submitError instanceof ApiError ? questionsErrorMessage(submitError.fields) : undefined}
+						/>
+					)}
 					<div>
 						<p className="text-sm text-muted-foreground">
 							Step {stepIndex + 1}

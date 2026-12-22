@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { components } from '@/api/generated/core-api';
-import { lawyer, staff, submission, submissionV1 } from '@/api/mocks/fixtures';
+import { lawyer, staff, submission, collisionSubmission } from '@/api/mocks/fixtures';
 import { server } from '@/api/mocks/server';
 import { createQueryClient } from '@/api/query-client';
 import { CurrentUserContext } from '@/auth/current-user';
@@ -46,15 +46,19 @@ const loaded = () => screen.findByRole('heading', { level: 1 });
 const actions = () => within(screen.getByRole('region', { name: 'Actions' }));
 const authorizeButton = () => actions().getByRole('button', { name: 'Authorize' });
 
-// submissionV1 is in conflict_review with one unresolved match; resolving it meets every precondition.
-const [unresolved] = submissionV1.conflictMatches as [Match];
+// collisionSubmission is in conflict_review with one unresolved match; resolving it meets every precondition.
+const [unresolved] = collisionSubmission.conflictMatches as [Match];
 const resolvedAs = (resolution: Match['resolution']): Match => ({
 	...unresolved,
 	resolution,
 	resolvedBy: lawyer.id,
 	resolvedAt: '2026-01-21T10:00:00Z',
 });
-const ready: Submission = { ...submissionV1, conflictStatus: 'resolved', conflictMatches: [resolvedAs('no-conflict')] };
+const ready: Submission = {
+	...collisionSubmission,
+	conflictStatus: 'resolved',
+	conflictMatches: [resolvedAs('no-conflict')],
+};
 const authorized: Submission = {
 	...ready,
 	status: 'authorized',

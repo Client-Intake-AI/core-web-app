@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { piQuestionSetsV2 } from '@/question-sets/pi-v2';
+import { piQuestionSets } from '@/question-sets/pi';
 import type { Question } from '@/question-sets/question-set';
 
 import { isShown, shownAttachmentCategories, shownItemLabels, visibilityAnnouncement } from './visibility';
 
 function question(matterType: 'pi_motor_vehicle' | 'pi_slip_and_fall', key: string): Question {
-	const found = piQuestionSetsV2[matterType].sections
+	const found = piQuestionSets[matterType].sections
 		.flatMap((section) => section.questions)
 		.find((q) => 'key' in q && q.key === key);
 	if (!found) throw new Error(`No question ${key}`);
@@ -55,14 +55,14 @@ describe('isShown', () => {
 
 describe('shownAttachmentCategories', () => {
 	it('always shows the medical and income areas', () => {
-		expect(shownAttachmentCategories(piQuestionSetsV2.pi_motor_vehicle, {})).toEqual(['medical', 'income']);
+		expect(shownAttachmentCategories(piQuestionSets.pi_motor_vehicle, {})).toEqual(['medical', 'income']);
 	});
 
 	it.each([
 		['pi_motor_vehicle', 'policeReportFiled', 'police_report'],
 		['pi_slip_and_fall', 'photosOrVideo', 'photos'],
 	] as const)('shows the %s %s area only while the answer is "yes"', (matterType, key, category) => {
-		const shown = (answer: string) => shownAttachmentCategories(piQuestionSetsV2[matterType], { [key]: answer });
+		const shown = (answer: string) => shownAttachmentCategories(piQuestionSets[matterType], { [key]: answer });
 
 		expect(shown('yes')).toContain(category);
 		expect(shown('no')).not.toContain(category);
@@ -71,7 +71,7 @@ describe('shownAttachmentCategories', () => {
 });
 
 describe('shownItemLabels', () => {
-	const [fall] = piQuestionSetsV2.pi_slip_and_fall.sections;
+	const [fall] = piQuestionSets.pi_slip_and_fall.sections;
 	if (!fall) throw new Error('No fall section');
 
 	it('lists the owner questions and the photo area only once their answers open them', () => {

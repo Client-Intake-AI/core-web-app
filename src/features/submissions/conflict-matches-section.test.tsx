@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { components } from '@/api/generated/core-api';
-import { lawyer, staff, submission, submissionV1 } from '@/api/mocks/fixtures';
+import { lawyer, staff, submission, collisionSubmission } from '@/api/mocks/fixtures';
 import { server } from '@/api/mocks/server';
 import { createQueryClient } from '@/api/query-client';
 import { CurrentUserContext } from '@/auth/current-user';
@@ -49,8 +49,8 @@ const loaded = () => screen.findByRole('heading', { level: 1 });
 const conflicts = () => within(screen.getByRole('region', { name: 'Conflict check' }));
 const actions = () => within(screen.getByRole('region', { name: 'Actions' }));
 
-// submissionV1 is in conflict_review with one unresolved, possible match on "Jordan Sample".
-const [unresolved] = submissionV1.conflictMatches as [Match];
+// collisionSubmission is in conflict_review with one unresolved, possible match on "Jordan Sample".
+const [unresolved] = collisionSubmission.conflictMatches as [Match];
 const [consented] = submission.conflictMatches as [Match];
 const resolvedAs = (match: Match, resolution: Match['resolution']): Match => ({
 	...match,
@@ -76,7 +76,7 @@ describe('ConflictMatchesSection', () => {
 	});
 
 	it('tells exact and possible matches apart', async () => {
-		renderDetail([{ ...submissionV1, conflictMatches: [{ ...consented, matchedOn: 'alias' }, unresolved] }]);
+		renderDetail([{ ...collisionSubmission, conflictMatches: [{ ...consented, matchedOn: 'alias' }, unresolved] }]);
 		await loaded();
 
 		const [exact, possible] = conflicts().getAllByRole('listitem') as [HTMLElement, HTMLElement];
@@ -103,11 +103,11 @@ describe('ConflictMatchesSection', () => {
 			}),
 		);
 		const resolved = {
-			...submissionV1,
+			...collisionSubmission,
 			conflictStatus: 'resolved' as const,
 			conflictMatches: [resolvedAs(unresolved, 'no-conflict')],
 		};
-		renderDetail([submissionV1, resolved]);
+		renderDetail([collisionSubmission, resolved]);
 		await loaded();
 
 		expect(actions().getByRole('button', { name: 'Authorize' })).toHaveAccessibleDescription(
@@ -142,11 +142,11 @@ describe('ConflictMatchesSection', () => {
 			}),
 		);
 		const declined = {
-			...submissionV1,
+			...collisionSubmission,
 			conflictStatus: 'resolved' as const,
 			conflictMatches: [resolvedAs(unresolved, 'decline')],
 		};
-		renderDetail([submissionV1, declined]);
+		renderDetail([collisionSubmission, declined]);
 		await loaded();
 
 		await user.click(screen.getByRole('button', { name: 'Resolve the match with Jordan Sample' }));
@@ -200,7 +200,7 @@ describe('ConflictMatchesSection', () => {
 				),
 			),
 		);
-		const requests = renderDetail([submissionV1]);
+		const requests = renderDetail([collisionSubmission]);
 		await loaded();
 
 		await user.click(screen.getByRole('button', { name: 'Resolve the match with Jordan Sample' }));
@@ -213,7 +213,7 @@ describe('ConflictMatchesSection', () => {
 	});
 
 	it('hides re-run and disables resolve for staff', async () => {
-		renderDetail([{ ...submissionV1, conflictStatus: 'failed' }], staff);
+		renderDetail([{ ...collisionSubmission, conflictStatus: 'failed' }], staff);
 		await loaded();
 
 		expect(conflicts().queryByRole('button', { name: /re-run/i })).not.toBeInTheDocument();
@@ -229,7 +229,7 @@ describe('ConflictMatchesSection', () => {
 				return HttpResponse.json({ jobId: crypto.randomUUID() }, { status: 202 });
 			}),
 		);
-		const failed = { ...submissionV1, conflictStatus: 'failed' as const, conflictMatches: [] };
+		const failed = { ...collisionSubmission, conflictStatus: 'failed' as const, conflictMatches: [] };
 		renderDetail([failed, { ...failed, conflictStatus: 'pending' }]);
 		await loaded();
 
@@ -242,14 +242,14 @@ describe('ConflictMatchesSection', () => {
 	});
 
 	it('says when an authorized submission is back in conflict review because of a new match', async () => {
-		renderDetail([{ ...submissionV1, authorization: submission.authorization }]);
+		renderDetail([{ ...collisionSubmission, authorization: submission.authorization }]);
 		await loaded();
 
 		expect(conflicts().getByText('Back in conflict review')).toBeInTheDocument();
 	});
 
 	it('shows no reopened banner on a submission never authorized', async () => {
-		renderDetail([submissionV1]);
+		renderDetail([collisionSubmission]);
 		await loaded();
 
 		expect(conflicts().queryByText('Back in conflict review')).not.toBeInTheDocument();

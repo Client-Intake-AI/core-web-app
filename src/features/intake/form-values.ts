@@ -1,6 +1,6 @@
 import type { FieldPath } from 'react-hook-form';
 
-import { currentQuestionSets } from '@/question-sets/current';
+import { piQuestionSets } from '@/question-sets/pi';
 import type { MatterType, Question, QuestionSet } from '@/question-sets/question-set';
 
 /** One item of a repeating group, e.g. a vehicle: its questions' answers by key. */
@@ -54,8 +54,8 @@ export function initialFormValues(): IntakeFormValues {
 		phone: '',
 		matterType: undefined,
 		answers: {
-			pi_motor_vehicle: emptyAnswers(currentQuestionSets.pi_motor_vehicle),
-			pi_slip_and_fall: emptyAnswers(currentQuestionSets.pi_slip_and_fall),
+			pi_motor_vehicle: emptyAnswers(piQuestionSets.pi_motor_vehicle),
+			pi_slip_and_fall: emptyAnswers(piQuestionSets.pi_slip_and_fall),
 		},
 	};
 }

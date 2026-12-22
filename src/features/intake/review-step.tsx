@@ -1,4 +1,4 @@
-import { currentQuestionSets, matterTypeChoices } from '@/question-sets/current';
+import { matterTypeChoices, piQuestionSets } from '@/question-sets/pi';
 import type { Choice, MatterType, Question } from '@/question-sets/question-set';
 
 import { contactLabels } from './contact-step';
@@ -62,7 +62,7 @@ export function ReviewStep({ values, matterType }: { values: IntakeFormValues; m
 			{ label: 'Kind of incident', value: choiceValue(matterType, matterTypeChoices) },
 		],
 	};
-	const sections = currentQuestionSets[matterType].sections.map((section) => ({
+	const sections = piQuestionSets[matterType].sections.map((section) => ({
 		title: section.title,
 		rows: shownQuestions(section, answers).flatMap((question) => reviewRows(question, answers)),
 	}));

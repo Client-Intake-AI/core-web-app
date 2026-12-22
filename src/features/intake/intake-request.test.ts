@@ -21,6 +21,7 @@ describe('toIntakeRequest', () => {
 			email: 'client@example.com',
 			matterType: 'pi_slip_and_fall',
 			answers: {},
+			questions: expect.any(Array),
 			disclaimerAcknowledged: true,
 		});
 		expect(toIntakeRequest({ ...values, phone: ' 416-555-0100 ' }).phone).toBe('416-555-0100');
@@ -36,6 +37,35 @@ describe('toIntakeRequest', () => {
 		});
 
 		expect(request.answers).toEqual({ location: 'Store entrance' });
+	});
+
+	it("sends the wording of the chosen matter type's questions showing, and no answersSchemaVersion", () => {
+		const request = toIntakeRequest({
+			...values,
+			answers: { ...values.answers, pi_slip_and_fall: { ownerInfoKnown: 'yes', location: 'Store entrance' } },
+		});
+
+		expect(request.questions?.map((q) => q.key)).toEqual([
+			'occurredOn',
+			'narrative',
+			'location',
+			'observedBeforeFall',
+			'ownerInfoKnown',
+			'opposingParties',
+			'ownerDetails',
+			'hazardReported',
+			'photosOrVideo',
+			'maintenancePractices',
+			'witnesses',
+			'injuries',
+			'medicalTreatment',
+			'lostIncome',
+			'contactedInsurer',
+			'signedDocuments',
+			'startedClaim',
+			'priorStepsDetails',
+		]);
+		expect(request).not.toHaveProperty('answersSchemaVersion');
 	});
 
 	it('sends the attachment IDs, and leaves attachmentIds out when there are none', () => {

@@ -1,0 +1,4 @@
+# The core fields are a contract with core-api (PRI-66, PRI-67): a change to them, or to their guard, needs a
+# developer's review. Enforced once "Require review from Code Owners" is on in main's branch protection.
+/src/question-sets/core-fields.ts @PrinceMinhas
+/src/question-sets/core-fields.test.ts @PrinceMinhas

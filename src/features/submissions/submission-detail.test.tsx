@@ -5,11 +5,12 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { components } from '@/api/generated/core-api';
-import { draftSummary, lawyer, staff, submission, submissionV1 } from '@/api/mocks/fixtures';
+import { collisionSubmission, draftSummary, lawyer, staff, submission } from '@/api/mocks/fixtures';
 import { server } from '@/api/mocks/server';
 import { createQueryClient } from '@/api/query-client';
 import { CurrentUserContext } from '@/auth/current-user';
 import { Toaster } from '@/components/ui/sonner';
+import { recordConsole } from '@/lib/console-output';
 
 import { openUrl } from './open-url';
 import { SubmissionDetail } from './submission-detail';
@@ -55,32 +56,54 @@ const attachmentGroup = (name: string) => screen.getByRole('group', { name });
 beforeEach(() => vi.mocked(openUrl).mockReset());
 
 describe('SubmissionDetail', () => {
-	it('shows the client, the status, and every v2 answer with its question', async () => {
+	it('shows the client, the status, and every answer with the stored wording of its question', async () => {
 		renderDetail(submission);
 		await loaded(submission);
 
 		expect(screen.getByText(submission.client.email)).toBeInTheDocument();
 		expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Drafted');
 		const answers = within(screen.getByRole('region', { name: /intake answers/i }));
-		expect(answers.getByText('(question set v2)')).toBeInTheDocument();
+		expect(answers.getByRole('heading', { level: 3, name: 'About the fall' })).toBeInTheDocument();
 		expect(answers.getByText('What happened?')).toBeInTheDocument();
 		expect(answers.getByText(submission.answers.narrative as string)).toBeInTheDocument();
 		expect(answers.getByText("The property owner's name")).toBeInTheDocument();
 		expect(answers.getByText('Example Property Management Inc.')).toBeInTheDocument();
 		expect(answers.getByText('How would you best describe your injuries?')).toBeInTheDocument();
+		expect(
+			answers.getByText('Do you have the information of the owner of the property?').nextSibling,
+		).toHaveTextContent('Yes');
 	});
 
-	it('shows every v1 answer with its v1 question, and uncategorized files as Other', async () => {
-		renderDetail(submissionV1);
-		await loaded(submissionV1);
+	it('shows group entries with their stored field labels, and uncategorized files as Other', async () => {
+		renderDetail(collisionSubmission);
+		await loaded(collisionSubmission);
 
 		const answers = within(screen.getByRole('region', { name: /intake answers/i }));
-		expect(answers.getByText('(question set v1)')).toBeInTheDocument();
 		expect(answers.getByText('Is anyone else involved?')).toBeInTheDocument();
-		expect(answers.getByText('Vehicle 2: What this driver did')).toBeInTheDocument();
+		expect(answers.getByText('Vehicles involved (2): What this driver did')).toBeInTheDocument();
 		expect(answers.getByText('Ran the red light')).toBeInTheDocument();
 		expect(answers.getByText('What outcome are you hoping for?')).toBeInTheDocument();
 		expect(within(attachmentGroup('Other')).getByText('collision-report.pdf')).toBeInTheDocument();
+	});
+
+	it('never writes an answer or its stored wording to the console (rule 1)', async () => {
+		const output = recordConsole();
+		try {
+			renderDetail(collisionSubmission);
+			await loaded(collisionSubmission);
+			await screen.findByText('Ran the red light');
+
+			const texts = [
+				...collisionSubmission.questions.flatMap((q) => [q.label, ...(q.fields ?? []).map((f) => f.label)]),
+				...JSON.stringify(collisionSubmission.answers)
+					.match(/"[^"]{6,}"/g)!
+					.map((quoted) => quoted.slice(1, -1)),
+			];
+			const text = output.text();
+			expect(texts.filter((value) => text.includes(value))).toEqual([]);
+		} finally {
+			output.restore();
+		}
 	});
 
 	it('groups attachments by category, with each file’s size and scan status', async () => {
@@ -145,16 +168,16 @@ describe('SubmissionDetail', () => {
 	});
 
 	it.each(['new', 'triage'] as const)('shows none of the gated actions in %s', async (status) => {
-		renderDetail({ ...submissionV1, status });
-		await loaded(submissionV1);
+		renderDetail({ ...collisionSubmission, status });
+		await loaded(collisionSubmission);
 
 		expect(screen.queryByRole('region', { name: 'Actions' })).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /resolve/i })).not.toBeInTheDocument();
 	});
 
 	it('shows a declined submission as read-only, with its decline reason', async () => {
-		renderDetail({ ...submissionV1, status: 'declined', declineReason: 'outside_practice_area' });
-		await loaded(submissionV1);
+		renderDetail({ ...collisionSubmission, status: 'declined', declineReason: 'outside_practice_area' });
+		await loaded(collisionSubmission);
 
 		expect(screen.getByText('Declined: Outside practice area')).toBeInTheDocument();
 		expect(screen.getByText('This submission is read-only.')).toBeInTheDocument();
@@ -178,8 +201,8 @@ describe('SubmissionDetail', () => {
 	});
 
 	it('disables the lawyer-only actions for staff, with a reason', async () => {
-		renderDetail({ ...submissionV1, drafts: [draftSummary] }, staff);
-		await loaded(submissionV1);
+		renderDetail({ ...collisionSubmission, drafts: [draftSummary] }, staff);
+		await loaded(collisionSubmission);
 
 		const resolve = screen.getByRole('button', { name: 'Resolve the match with Jordan Sample' });
 		expect(resolve).toBeDisabled();
@@ -190,9 +213,9 @@ describe('SubmissionDetail', () => {
 	});
 
 	it('greys out superseded matches and offers no resolve on them', async () => {
-		const [match] = submissionV1.conflictMatches;
-		renderDetail({ ...submissionV1, conflictMatches: [{ ...match!, supersededAt: '2026-01-22T00:00:00Z' }] });
-		await loaded(submissionV1);
+		const [match] = collisionSubmission.conflictMatches;
+		renderDetail({ ...collisionSubmission, conflictMatches: [{ ...match!, supersededAt: '2026-01-22T00:00:00Z' }] });
+		await loaded(collisionSubmission);
 
 		expect(screen.getByText('No longer found')).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /resolve/i })).not.toBeInTheDocument();

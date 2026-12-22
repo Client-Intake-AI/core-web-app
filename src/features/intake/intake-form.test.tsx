@@ -226,7 +226,7 @@ describe('IntakeForm', () => {
 		expect(textbox('What happened?')).toHaveValue(NARRATIVE);
 	});
 
-	it('reviews every answer, then sends the v2 collision answers with both names as opposingParties', async () => {
+	it('reviews every answer, then sends the collision answers with both names as opposingParties', async () => {
 		const { user, onSubmit } = setup();
 		await startMatter(user, 'A motor vehicle collision');
 		await fillCollisionSection(user);
@@ -257,10 +257,17 @@ describe('IntakeForm', () => {
 					signedDocuments: 'no',
 					opposingParties: ['Sam Driver', 'Owner Co'],
 				},
+				questions: expect.any(Array),
 				disclaimerAcknowledged: true,
 			},
 			TEST_CAPTCHA_TOKEN,
 		);
+		// The wording of every question shown, answered or not; the traffic-lights question shows, as the account
+		// mentions none.
+		const [request] = onSubmit.mock.calls[0]!;
+		const listed = request.questions!.map((question) => question.key);
+		expect(listed).toContain('trafficSignals');
+		expect(Object.keys(request.answers!).filter((key) => !listed.includes(key))).toEqual([]);
 	});
 
 	it('shows a server field error such as answers.vehicles[0].driver on that field, on its step', async () => {

@@ -78,7 +78,7 @@ test.describe('intake errors keep every answer', () => {
 	});
 });
 
-test.describe('conditional questions (question set v2)', () => {
+test.describe('conditional questions', () => {
 	const trafficQuestion = 'Were there traffic lights or signs? What did they show?';
 
 	test('the traffic-light question shows only while "What happened?" mentions no lights or signs', async ({

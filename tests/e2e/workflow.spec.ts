@@ -18,13 +18,19 @@ import { expect, signIn, test } from './support/test';
 
 type IntakeRequest = components['schemas']['IntakeRequest'];
 
-// The happy path, once per matter type on question set v2: intake with an attachment → assign → accept → resolve
+// The happy path, once per matter type: intake with an attachment → assign → accept → resolve
 // the conflict match → authorize → generate (Rule 76 chosen) → certify → download.
 const matterTypes = [
 	{
 		matterType: 'A slip and fall',
 		// The owner's name is on the conflict list (current client), so the check flags it.
 		opposingParty: 'Example Property Management Inc.',
+		// A question the portal shows with the wording the client saw, under its section.
+		shown: {
+			section: 'About the fall',
+			question: 'Do you have the information of the owner of the property?',
+			answer: 'Yes',
+		},
 		attachment: { area: 'Photos or video', name: 'walkway.jpg', category: 'photos' },
 		rule76: 'Yes',
 		async answer(page: Page) {
@@ -43,6 +49,11 @@ const matterTypes = [
 		matterType: 'A motor vehicle collision',
 		// The other driver is on the conflict list (adverse party), so the check flags it.
 		opposingParty: 'Jordan Sample',
+		shown: {
+			section: 'About the collision',
+			question: 'Was a police report filed? If so, attach it here',
+			answer: 'Yes',
+		},
 		attachment: { area: 'The police report', name: 'police-report.pdf', category: 'police_report' },
 		rule76: 'No',
 		async answer(page: Page) {
@@ -66,6 +77,8 @@ for (const flow of matterTypes) {
 		await expect(confirmation(page)).toBeVisible();
 		const [sent] = api.bodies<IntakeRequest>('POST /public/intake');
 		expect(sent?.attachmentIds).toHaveLength(1);
+		expect(sent).not.toHaveProperty('answersSchemaVersion');
+		expect(sent?.questions).toContainEqual(expect.objectContaining({ label: flow.shown.question }));
 		const submission = api.latestSubmission();
 		expect(submission.attachments).toMatchObject([flow.attachment.name].map((filename) => ({ filename })));
 		expect(submission.attachments[0]?.category).toBe(flow.attachment.category);
@@ -75,6 +88,13 @@ for (const flow of matterTypes) {
 		await page.getByRole('link', { name: 'Taylor Example' }).click();
 		await expect(page.getByRole('heading', { level: 1, name: 'Taylor Example' })).toBeVisible();
 		await expect(page.getByText(flow.attachment.name)).toBeVisible();
+		// The answers, labelled with the stored wording, by section, with the choice's label.
+		const answers = page.getByRole('region', { name: 'Intake answers' });
+		await expect(answers.getByRole('heading', { level: 3, name: flow.shown.section })).toBeVisible();
+		await expect(answers.getByText(flow.shown.question).locator('xpath=following-sibling::dd')).toHaveText(
+			flow.shown.answer,
+		);
+		await expect(answers.getByText(flow.opposingParty)).toBeVisible();
 		await page.getByRole('combobox', { name: 'Assign to' }).click();
 		await page.getByRole('option', { name: lawyer.name }).click();
 		await page.getByRole('button', { name: 'Accept' }).click();

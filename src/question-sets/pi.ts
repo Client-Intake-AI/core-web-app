@@ -1,8 +1,17 @@
 import type { Choice, MatterType, Question, QuestionSet, Section } from './question-set';
 
-// Personal Injury question set version 2 (PRI-54): mirrors core-api's `MOTOR_VEHICLE_V2`, `SLIP_AND_FALL_V2`,
-// `IMPACT_V2`, and `OTHER_DRIVER_V2` in `intake/PiQuestionSets.kt`. Published: never change its keys, required flags,
-// limits, or choice values; core-api validates stored submissions against it. Wording is Product's (PRI-54).
+// The Personal Injury questionnaire: the one place the public "Get a Case Review" form's questions are defined.
+// Product edits it (see "Editing the questionnaire" in CLAUDE.md and docs/editing-the-questionnaire.md).
+//
+// Safe to change here: wording, hints, sections and their order, question order, show/hide rules, adding or removing
+// questions and their choices, and where attachment areas show (with the existing categories) and their wording.
+// Every submission stores the wording the client saw, so the firm always sees what was asked.
+//
+// Not here without a developer: the core fields in `core-fields.ts` (`opposingParties`, `othersInvolved`,
+// `otherDriverInsurer`, `occurredOn`, `narrative`, `outcomeSought`) feed the conflict check and drafting. Their
+// wording, hint, section and position can change; their key, type, required flag and limits can't
+// (`core-fields.test.ts` fails). Keep a question's key when only its wording changes; give it a new key when its
+// meaning changes.
 
 const SHORT_TEXT = 200;
 const LONG_TEXT = 5_000;
@@ -226,7 +235,14 @@ const otherDriver: Section = {
 	],
 };
 
-export const piQuestionSetsV2: Record<MatterType, QuestionSet> = {
-	pi_motor_vehicle: { version: '2', matterType: 'pi_motor_vehicle', sections: [collision, injuries, otherDriver] },
-	pi_slip_and_fall: { version: '2', matterType: 'pi_slip_and_fall', sections: [fall, injuries] },
+/** The matter types the public form offers (P0: Personal Injury only). */
+export const matterTypeChoices: readonly (Choice & { readonly value: MatterType })[] = [
+	{ value: 'pi_motor_vehicle', label: 'A motor vehicle collision' },
+	{ value: 'pi_slip_and_fall', label: 'A slip and fall' },
+];
+
+/** The questions the public form asks for each matter type. */
+export const piQuestionSets: Record<MatterType, QuestionSet> = {
+	pi_motor_vehicle: { matterType: 'pi_motor_vehicle', sections: [collision, injuries, otherDriver] },
+	pi_slip_and_fall: { matterType: 'pi_slip_and_fall', sections: [fall, injuries] },
 };
